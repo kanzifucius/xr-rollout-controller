@@ -6,13 +6,13 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Canary rollouts of Crossplane CompositionRevisions onto Manual composite resources.">
+        <meta name="description" content="Roll Crossplane v2 CompositionRevisions onto Manual composite resources. Local is the default; remote and hub are alpha.">
       
       
         <meta name="author" content="XR Rollout Controller maintainers">
       
       
-        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/latest/architecture/">
+        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/dev/architecture/">
       
       
         <link rel="prev" href="../dry-run/">
@@ -553,7 +553,7 @@
   <span class="md-ellipsis">
     
   
-    Local
+    Local mode
   
 
     
@@ -581,7 +581,7 @@
   <span class="md-ellipsis">
     
   
-    Remote
+    Remote mode (alpha)
   
 
     
@@ -609,7 +609,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub mode (alpha)
   
 
     
@@ -766,7 +766,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -794,7 +794,7 @@
   <span class="md-ellipsis">
     
   
-    Canary and promotion
+    Canary, soak, and waves
   
 
     
@@ -878,7 +878,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -1247,7 +1247,7 @@
 
 
 <h1 id="architecture">Architecture<a class="headerlink" href="#architecture" title="Permanent link">&para;</a></h1>
-<p>The controller is one manager process. It watches <code>CompositionRollout</code>, <code>CompositionRevision</code>, and the composite resource types those compositions produce, then patches Manual XRs onto a target revision.</p>
+<p>These diagrams are one controller applying a rollout: watch <code>CompositionRollout</code> and <code>CompositionRevision</code>, then patch Manual XRs. That is <a href="../getting-started/local/">local mode</a>, and it is also what <a href="../getting-started/hub/">hub mode</a> does to spoke XRs from the management cluster. <a href="../getting-started/remote/">Remote mode</a> does not patch XRs. The management install appends <code>Start</code>, and each spoke runs the local controller drawn here.</p>
 <h2 id="diagrams">Diagrams<a class="headerlink" href="#diagrams" title="Permanent link">&para;</a></h2>
 <p>Interactive <strong>Archify</strong> HTML is embedded on each caption page. Open the standalone file for a full browser tab.</p>
 <table>
@@ -1279,8 +1279,8 @@
 <p>The diagrams are generated from repository-backed Archify candidates under <code>.archify/</code> (not committed). Pin evidence with <code>--repo-root</code> and <code>--quality showcase</code>.</p>
 <h2 id="what-the-pages-leave-in-prose">What the pages leave in prose<a class="headerlink" href="#what-the-pages-leave-in-prose" title="Permanent link">&para;</a></h2>
 <ul>
-<li><a href="../crd/">The CRD</a> lists every spec and status field.</li>
-<li><a href="../canary/">Canary and promotion</a> covers selection, soak, and waves.</li>
+<li><a href="../crd/">CompositionRollout</a> lists every spec and status field.</li>
+<li><a href="../canary/">Canary, soak, and waves</a> covers selection, soak, and waves.</li>
 <li><a href="../triggers/">Triggers</a> covers Start, Resume, and Abort as well as Approve.</li>
 </ul>
 <p>The design note in git is <a href="https://github.com/kanzifucius/xr-rollout-controller/blob/main/docs/xr-rollout-controller-plan.md"><code>docs/xr-rollout-controller-plan.md</code></a>.</p>

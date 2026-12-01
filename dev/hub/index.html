@@ -6,13 +6,13 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Canary rollouts of Crossplane CompositionRevisions onto Manual composite resources.">
+        <meta name="description" content="Roll Crossplane v2 CompositionRevisions onto Manual composite resources. Local is the default; remote and hub are alpha.">
       
       
         <meta name="author" content="XR Rollout Controller maintainers">
       
       
-        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/latest/hub/">
+        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/dev/hub/">
       
       
         <link rel="prev" href="../promotion/">
@@ -29,7 +29,7 @@
     
     
       
-        <title>Hub - XR Rollout Controller</title>
+        <title>Hub reference - XR Rollout Controller</title>
       
     
     
@@ -82,7 +82,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#hub" class="md-skip">
+        <a href="#hub-reference" class="md-skip">
           Skip to content
         </a>
       
@@ -122,7 +122,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Hub
+              Hub reference
             
           </span>
         </div>
@@ -553,7 +553,7 @@
   <span class="md-ellipsis">
     
   
-    Local
+    Local mode
   
 
     
@@ -581,7 +581,7 @@
   <span class="md-ellipsis">
     
   
-    Remote
+    Remote mode (alpha)
   
 
     
@@ -609,7 +609,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub mode (alpha)
   
 
     
@@ -771,7 +771,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Canary and promotion
+    Canary, soak, and waves
   
 
     
@@ -892,7 +892,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -910,7 +910,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -1315,10 +1315,10 @@
   
 
 
-<h1 id="hub">Hub<a class="headerlink" href="#hub" title="Permanent link">&para;</a></h1>
-<p>Remote and hub use <a href="https://github.com/kubernetes-sigs/multicluster-runtime">sigs.k8s.io/multicluster-runtime</a> v0.20.4-alpha.7. It is not a GA multi-cluster API. Engagement, kubeconfig Secrets, and the hub layout can change. Local mode does not use it.</p>
-<p><code>--mode=hub</code> keeps every <code>CompositionRollout</code> and its status on this install. <code>spec.cluster</code> is the logical cluster. The process lists Compositions, CompositionRevisions, and composite resources (XRs) with the kubeconfig that object names, and it server-side applies <code>spec.crossplane.compositionRevisionRef.name</code> on Manual XRs. Field manager <code>xr-rollout-controller</code>. Several objects may share one <code>spec.cluster</code> when each governs different compositions.</p>
-<p>Setup is in <a href="../getting-started/hub/">Getting started: hub</a>.</p>
+<h1 id="hub-reference">Hub reference<a class="headerlink" href="#hub-reference" title="Permanent link">&para;</a></h1>
+<p><code>--mode=hub</code> keeps every <code>CompositionRollout</code> and its status on this install. <code>spec.cluster</code> is the logical cluster and the promotion key. The process lists Compositions, CompositionRevisions, and composite resources with the kubeconfig that object names, and it server-side applies <code>spec.crossplane.compositionRevisionRef.name</code> on Manual XRs. Field manager <code>xr-rollout-controller</code>. Several objects may share one <code>spec.cluster</code> when each governs different compositions.</p>
+<p>Remote and hub use <a href="https://github.com/kubernetes-sigs/multicluster-runtime">sigs.k8s.io/multicluster-runtime</a> v0.20.4-alpha.7. It is not a GA multi-cluster API. Kubeconfig Secrets and the hub layout can change. Local mode does not use it.</p>
+<p>Setup, the Secret manifests, and <code>spec.kubeconfigSecretRef</code> are in <a href="../getting-started/hub/">Hub mode</a>. When <code>spec.kubeconfigSecretRef</code> is unset, the Secret name is <code>spec.cluster</code>. Set the ref to use another Secret. That is hub mode only.</p>
 <h2 id="cluster-and-environment">Cluster and environment<a class="headerlink" href="#cluster-and-environment" title="Permanent link">&para;</a></h2>
 <p><code>spec.cluster</code> is the logical cluster and the promotion key, such as <code>acc</code>. When <code>spec.kubeconfigSecretRef</code> is unset, the kubeconfig Secret name is <code>spec.cluster</code>. A rollout can name another Secret. That is hub mode only. Local mode has no kubeconfig Secrets. Remote mode keeps one Secret per cluster.</p>
 <p>The Secret annotation <code>rollouts.platform.example.org/cluster</code>, when set, is the logical cluster, so several Secrets can share one <code>spec.cluster</code>. Each Secret name is its own client. The promotion pipeline does not choose the credential.</p>

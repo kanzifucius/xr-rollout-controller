@@ -6,13 +6,13 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Canary rollouts of Crossplane CompositionRevisions onto Manual composite resources.">
+        <meta name="description" content="Roll Crossplane v2 CompositionRevisions onto Manual composite resources. Local is the default; remote and hub are alpha.">
       
       
         <meta name="author" content="XR Rollout Controller maintainers">
       
       
-        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/latest/">
+        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/dev/">
       
       
       
@@ -631,7 +631,7 @@
   <span class="md-ellipsis">
     
   
-    Local
+    Local mode
   
 
     
@@ -659,7 +659,7 @@
   <span class="md-ellipsis">
     
   
-    Remote
+    Remote mode (alpha)
   
 
     
@@ -687,7 +687,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub mode (alpha)
   
 
     
@@ -844,7 +844,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -872,7 +872,7 @@
   <span class="md-ellipsis">
     
   
-    Canary and promotion
+    Canary, soak, and waves
   
 
     
@@ -956,7 +956,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -1331,30 +1331,56 @@
 
 
 <h1 id="xr-rollout-controller">XR Rollout Controller<a class="headerlink" href="#xr-rollout-controller" title="Permanent link">&para;</a></h1>
-<p>The controller rolls a fleet of Crossplane <strong>v2</strong> composite resources (XRs) onto a new <strong>CompositionRevision</strong> in a fixed order: canary, soak, environment gate, then batched waves.</p>
-<p>It governs XRs whose <code>compositionUpdatePolicy</code> is <strong>Manual</strong>. The only field it writes is <code>spec.crossplane.compositionRevisionRef</code>. Automatic XRs keep moving on their own and are counted as unmanaged.</p>
+<p>The controller rolls Crossplane v2 Manual composite resources (XRs) onto a new CompositionRevision: canary, soak, an environment gate, then waves. The only field it writes is <code>spec.crossplane.compositionRevisionRef</code>. A failure pauses the rollout. Already-moved XRs stay on the new revision.</p>
+<p>Pick a mode before you install. <code>local</code> is the default. <code>remote</code> and <code>hub</code> use <a href="https://github.com/kubernetes-sigs/multicluster-runtime">sigs.k8s.io/multicluster-runtime</a> v0.20.4-alpha.7. That module is not a GA multi-cluster API, so kubeconfig Secrets and the hub layout can change. <code>local</code> does not use it.</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Pick it when</th>
+<th>What this install does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>local</code></td>
+<td>The controller and the XRs are on one cluster. Also the install on each spoke for <code>remote</code>.</td>
+<td>Rolls XRs on this cluster.</td>
+</tr>
+<tr>
+<td><code>remote</code></td>
+<td>Each cluster should roll its own XRs, and one management install should open the next cluster.</td>
+<td>Appends <code>Start</code> only. Each spoke runs <code>local</code>.</td>
+</tr>
+<tr>
+<td><code>hub</code></td>
+<td><code>CompositionRollout</code> objects and their status should stay on the management cluster, with no controller on the spokes.</td>
+<td>Patches <code>compositionRevisionRef</code> on spoke XRs. A rollout can name its own kubeconfig Secret. Hub mode only.</td>
+</tr>
+</tbody>
+</table>
 <p>Set <code>spec.dryRun: true</code> to simulate that rollout without writing the field. See <a href="dry-run/">Dry run</a>.</p>
 <h2 id="what-it-does">What it does<a class="headerlink" href="#what-it-does" title="Permanent link">&para;</a></h2>
 <ol>
-<li><strong>Watch</strong> a cluster-scoped <code>CompositionRollout</code> and new <code>CompositionRevision</code> objects for the compositions it names.</li>
-<li><strong>Canary</strong> a frozen subset (label, count, or percent) and patch those XRs first.</li>
-<li><strong>Soak</strong> until the canaries hold <code>Ready=True</code> and <code>Synced=True</code> for the configured duration.</li>
-<li><strong>Gate</strong> promotion with the policy for this cluster's <code>--environment</code> (<code>AutoPromote</code> or <code>ManualApproval</code>).</li>
-<li><strong>Wave</strong> the remainder in bounded batches. A failure pauses the rollout. Nothing is rolled back.</li>
+<li>Watch a cluster-scoped <code>CompositionRollout</code> and new <code>CompositionRevision</code> objects for the compositions it names.</li>
+<li>Canary a frozen subset (label, count, or percent) and patch those XRs first.</li>
+<li>Soak until the canaries hold <code>Ready=True</code> and <code>Synced=True</code> for the configured duration.</li>
+<li>Gate the waves with <code>AutoPromote</code> or <code>ManualApproval</code>. In <code>local</code>, and on each <code>remote</code> spoke, the key is that pod's <code>--environment</code>. In <code>hub</code>, the key is the annotation <code>rollouts.platform.example.org/environment</code> on the kubeconfig Secret.</li>
+<li>Wave the remainder in bounded batches.</li>
 </ol>
 <h2 id="where-to-start">Where to start<a class="headerlink" href="#where-to-start" title="Permanent link">&para;</a></h2>
 <div class="doc-map">
 <div>
-<p><strong><a href="getting-started/local/">Local</a></strong><br />
-Controller and XRs on one cluster.</p>
+<p><strong><a href="getting-started/local/">Local mode</a></strong><br />
+Default. Controller and XRs on one cluster. The spoke install for remote.</p>
 </div>
 <div>
-<p><strong><a href="getting-started/remote/">Remote</a></strong><br />
-Spokes roll their own XRs. This install appends Start.</p>
+<p><strong><a href="getting-started/remote/">Remote mode</a></strong><br />
+Alpha. Spokes roll their own XRs. This install only appends Start.</p>
 </div>
 <div>
-<p><strong><a href="getting-started/hub/">Hub</a></strong><br />
-Objects stay here. Spokes keep Crossplane and the XRs.</p>
+<p><strong><a href="getting-started/hub/">Hub mode</a></strong><br />
+Alpha. Objects stay here. This install patches spoke XRs. No controller on the spokes.</p>
 </div>
 <div>
 <p><strong><a href="install/">Install</a></strong><br />
@@ -1365,16 +1391,16 @@ Public GHCR image and OCI Helm chart.</p>
 <code>xr-rollout</code> on the current context. The bare command is the terminal UI.</p>
 </div>
 <div>
-<p><strong><a href="crd/">CRD</a></strong><br />
-<code>CompositionRollout</code> spec, status, and a sample manifest.</p>
+<p><strong><a href="crd/">CompositionRollout</a></strong><br />
+Spec, status, and a sample manifest.</p>
 </div>
 <div>
-<p><strong><a href="canary/">Canary and promotion</a></strong><br />
+<p><strong><a href="canary/">Canary, soak, and waves</a></strong><br />
 Selection, soak, waves, and pause.</p>
 </div>
 <div>
 <p><strong><a href="environment/">Environment gate</a></strong><br />
-One manifest, per-cluster <code>--environment</code>.</p>
+<code>--environment</code> on a spoke. The Secret annotation in hub.</p>
 </div>
 <div>
 <p><strong><a href="triggers/">Triggers</a></strong><br />
@@ -1408,24 +1434,20 @@ Local <code>mkdocs build</code> and tests.</p>
 </thead>
 <tbody>
 <tr>
-<td><code>latest</code></td>
-<td>Docs for the newest stable SemVer tag (default after the first release). Pre-releases do not move this alias.</td>
-</tr>
-<tr>
-<td><code>1.2.3</code></td>
-<td>Immutable docs for stable tag <code>v1.2.3</code> (the leading <code>v</code> is removed)</td>
-</tr>
-<tr>
-<td><code>1.2.3-rc.1</code></td>
-<td>Docs for a pre-release tag such as <code>v1.2.3-rc.1</code>. <code>latest</code> stays on the last stable version.</td>
-</tr>
-<tr>
 <td><code>dev</code></td>
-<td>Docs from the tip of <code>main</code> (may change between releases)</td>
+<td>Docs from the tip of <code>main</code>. The site root redirects here until a stable release publishes <code>latest</code>.</td>
+</tr>
+<tr>
+<td><code>0.1.0-rc.5</code></td>
+<td>Docs for pre-release tag <code>v0.1.0-rc.5</code>. A pre-release does not become <code>latest</code>.</td>
+</tr>
+<tr>
+<td><code>latest</code></td>
+<td>Not published yet. It will track the newest stable tag once one exists.</td>
 </tr>
 </tbody>
 </table>
-<p>Expected URL: <a href="https://kanzifucius.github.io/xr-rollout-controller/">https://kanzifucius.github.io/xr-rollout-controller/</a>.</p>
+<p>The site root redirects to <a href="https://kanzifucius.github.io/xr-rollout-controller/dev/">dev</a>.</p>
 
 
 

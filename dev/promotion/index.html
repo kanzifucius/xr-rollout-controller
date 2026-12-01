@@ -6,13 +6,13 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Canary rollouts of Crossplane CompositionRevisions onto Manual composite resources.">
+        <meta name="description" content="Roll Crossplane v2 CompositionRevisions onto Manual composite resources. Local is the default; remote and hub are alpha.">
       
       
         <meta name="author" content="XR Rollout Controller maintainers">
       
       
-        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/latest/promotion/">
+        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/dev/promotion/">
       
       
         <link rel="prev" href="../environment/">
@@ -553,7 +553,7 @@
   <span class="md-ellipsis">
     
   
-    Local
+    Local mode
   
 
     
@@ -581,7 +581,7 @@
   <span class="md-ellipsis">
     
   
-    Remote
+    Remote mode (alpha)
   
 
     
@@ -609,7 +609,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub mode (alpha)
   
 
     
@@ -771,7 +771,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Canary and promotion
+    Canary, soak, and waves
   
 
     
@@ -1013,7 +1013,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -1438,22 +1438,14 @@
 
 
 <h1 id="promotion-across-clusters">Promotion across clusters<a class="headerlink" href="#promotion-across-clusters" title="Permanent link">&para;</a></h1>
-<p>Remote and hub use <a href="https://github.com/kubernetes-sigs/multicluster-runtime">sigs.k8s.io/multicluster-runtime</a> v0.20.4-alpha.7. It is not a GA multi-cluster API. Engagement, kubeconfig Secrets, and the hub layout can change. Local mode does not use it.</p>
-<p>This page is <code>--mode=remote</code>. Each spoke runs its own controller and rolls only that cluster's composite resources (XRs). This install appends one <code>Start</code> and does not patch an XR. To keep the objects on the management cluster instead, use <a href="../hub/">Hub</a>. Install steps are in <a href="../getting-started/remote/">Getting started</a>.</p>
-<p>One management install is given kubeconfigs for <code>dev</code>, <code>test</code>, <code>acc</code>, and <code>prod</code>. Each kubeconfig is a Secret in the release namespace:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">v1</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Secret</span>
-<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="nt">metadata</span><span class="p">:</span>
-<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dev</span>
-<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span><span class="nt">namespace</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">xr-rollout</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">  </span><span class="nt">labels</span><span class="p">:</span>
-<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">    </span><span class="nt">sigs.k8s.io/multicluster-runtime-kubeconfig</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
-<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Opaque</span>
-<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="nt">data</span><span class="p">:</span>
-<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">  </span><span class="nt">kubeconfig</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">&lt;base64 kubeconfig&gt;</span>
-</code></pre></div>
-<p>The Secret name is the cluster name. The data key is <code>kubeconfig</code>. Repeat the Secret for <code>test</code>, <code>acc</code>, and <code>prod</code>. The chart does not create these Secrets.</p>
-<p>This page is remote mode: one Secret per cluster. Hub mode can give a <code>CompositionRollout</code> its own Secret. <code>spec.cluster</code> stays the promotion key. The pipeline does not choose the credential. See <a href="../hub/">Hub</a>.</p>
+<p>This page is the order of clusters after one of them has finished a revision. The management install appends <code>Start</code>. It does not patch an XR.</p>
+<p>Use it with <a href="../getting-started/remote/">remote mode</a>: each spoke runs its own controller. To keep <code>CompositionRollout</code> on the management cluster and patch spoke XRs from there, use <a href="../getting-started/hub/">hub mode</a> instead. The pipeline still only appends <code>Start</code>, on the hub object whose <code>spec.cluster</code> is the next cluster.</p>
+<p>Remote and hub use <a href="https://github.com/kubernetes-sigs/multicluster-runtime">sigs.k8s.io/multicluster-runtime</a> v0.20.4-alpha.7. It is not a GA multi-cluster API. Kubeconfig Secrets and the hub layout can change.</p>
+<p>One management install is given kubeconfigs for <code>dev</code>, <code>test</code>, <code>acc</code>, and <code>prod</code>.</p>
+<p>Kubeconfig Secret manifests, including the label, the namespace <code>xr-rollout-controller-system</code>, and a client certificate, are in <a href="../getting-started/remote/#example">Remote mode</a>. Copy those. A Secret in any other namespace is ignored.</p>
+<p>The kubeconfig user needs a static token or a client certificate. An <code>exec</code> user (kubelogin, Azure CLI, Entra ID) parses and then fails on the first API call: the controller image cannot run that binary.</p>
+<p>Hub mode can give one <code>CompositionRollout</code> its own Secret with <code>spec.kubeconfigSecretRef</code>. <code>spec.cluster</code> stays the promotion key. The pipeline does not choose the credential. The manifest is <a href="../getting-started/hub/#two-teams-one-cluster">Two teams, one cluster</a>.</p>
+<p>Repeat the Secret for <code>test</code>, <code>acc</code>, and <code>prod</code>. The chart does not create these Secrets. The Secret name is the cluster name. The data key is <code>kubeconfig</code>.</p>
 <p>The order is not the order the Secrets were created. It is <code>PromotionPipeline.spec.clusters</code>, which the chart renders from <code>promoter.clusters</code> (default <code>dev</code>, <code>test</code>, <code>acc</code>, <code>prod</code>). A pipeline lists 2 to 32 clusters. Each name is unique and at most 253 characters, the same limit as a Secret name. The management install is <code>--set mode=remote</code>. Each spoke is <code>--set mode=local</code>.</p>
 <p><code>dev</code> keeps <code>autoStart: true</code>. <code>test</code>, <code>acc</code>, and <code>prod</code> set <code>autoStart: false</code>. The promoter does not change that field. If a later cluster leaves <code>autoStart: true</code>, that cluster can start a revision before the previous one finishes. The promoter will not append a <code>Start</code> that the spoke would acknowledge as <code>Stale</code>. It records that the revision has already started, and it still waits for that cluster to finish before opening the cluster after it.</p>
 <p>A hop writes one trigger:</p>
@@ -1488,21 +1480,21 @@
 <p>Leave these fields unset and the promoter writes <code>Start</code> as soon as the previous cluster has completed that revision. <code>dev</code> and <code>test</code> stay on that default. <code>acc</code> and <code>prod</code> can opt in. None of these fields patch an XR, write <code>compositionUpdatePolicy</code>, or delete a trigger.</p>
 <h3 id="approval">Approval<a class="headerlink" href="#approval" title="Permanent link">&para;</a></h3>
 <p>Set <code>approval: Approve</code> on a cluster. After the previous cluster has completed, the promoter waits until the pipeline contains an <code>Approve</code> trigger for that cluster and revision. It then writes <code>Start</code>. The trigger stays in <code>spec.triggers</code>. The promoter records it on <code>status.acknowledgedTriggers</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">spec</span><span class="p">:</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">clusters</span><span class="p">:</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dev</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acc</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">      </span><span class="nt">approval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Approve</span>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
-<a id="__codelineno-1-8" name="__codelineno-1-8" href="#__codelineno-1-8"></a><span class="w">      </span><span class="nt">approval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Approve</span>
-<a id="__codelineno-1-9" name="__codelineno-1-9" href="#__codelineno-1-9"></a><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span>
-<a id="__codelineno-1-10" name="__codelineno-1-10" href="#__codelineno-1-10"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">cluster</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acc</span>
-<a id="__codelineno-1-11" name="__codelineno-1-11" href="#__codelineno-1-11"></a><span class="w">      </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Approve</span>
-<a id="__codelineno-1-12" name="__codelineno-1-12" href="#__codelineno-1-12"></a><span class="w">      </span><span class="nt">revision</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">platformdb.example.org-aaa</span>
-<a id="__codelineno-1-13" name="__codelineno-1-13" href="#__codelineno-1-13"></a><span class="w">      </span><span class="nt">rollout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">team-payments</span>
-<a id="__codelineno-1-14" name="__codelineno-1-14" href="#__codelineno-1-14"></a><span class="w">      </span><span class="nt">composition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">platformdb.example.org</span>
-<a id="__codelineno-1-15" name="__codelineno-1-15" href="#__codelineno-1-15"></a><span class="w">      </span><span class="nt">actor</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">release@example.org</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">spec</span><span class="p">:</span>
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">clusters</span><span class="p">:</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">dev</span>
+<a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test</span>
+<a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acc</span>
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">      </span><span class="nt">approval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Approve</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">prod</span>
+<a id="__codelineno-0-8" name="__codelineno-0-8" href="#__codelineno-0-8"></a><span class="w">      </span><span class="nt">approval</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Approve</span>
+<a id="__codelineno-0-9" name="__codelineno-0-9" href="#__codelineno-0-9"></a><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span>
+<a id="__codelineno-0-10" name="__codelineno-0-10" href="#__codelineno-0-10"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">cluster</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">acc</span>
+<a id="__codelineno-0-11" name="__codelineno-0-11" href="#__codelineno-0-11"></a><span class="w">      </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Approve</span>
+<a id="__codelineno-0-12" name="__codelineno-0-12" href="#__codelineno-0-12"></a><span class="w">      </span><span class="nt">revision</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">platformdb.example.org-aaa</span>
+<a id="__codelineno-0-13" name="__codelineno-0-13" href="#__codelineno-0-13"></a><span class="w">      </span><span class="nt">rollout</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">team-payments</span>
+<a id="__codelineno-0-14" name="__codelineno-0-14" href="#__codelineno-0-14"></a><span class="w">      </span><span class="nt">composition</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">platformdb.example.org</span>
+<a id="__codelineno-0-15" name="__codelineno-0-15" href="#__codelineno-0-15"></a><span class="w">      </span><span class="nt">actor</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">release@example.org</span>
 </code></pre></div>
 <p>An empty <code>rollout</code> or <code>composition</code> matches every rollout or composition on that cluster. This <code>Approve</code> is the cross-cluster gate. The in-cluster <code>Approve</code> still lives on the spoke <code>CompositionRollout</code>.</p>
 <h3 id="revision-match">Revision match<a class="headerlink" href="#revision-match" title="Permanent link">&para;</a></h3>
@@ -1515,11 +1507,11 @@
 <p><code>100</code> requires every matching rollout. A lower percentage writes <code>Start</code> only for the rollouts that have completed the revision, and only once the share is reached. Rollouts of other compositions are not in the percentage. Unset, each <code>CompositionRollout</code> is promoted on its own.</p>
 <h3 id="skip">Skip<a class="headerlink" href="#skip" title="Permanent link">&para;</a></h3>
 <p>Append a <code>Skip</code> trigger that names a cluster and a revision. The promoter treats that cluster as already satisfied for that revision, so the next cluster can receive <code>Start</code> without this cluster having completed. The trigger stays in spec. Skip does not patch XRs and does not roll anything back. A dry-run rollout is not skipped into a real <code>Start</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">spec</span><span class="p">:</span>
-<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span>
-<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">cluster</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test</span>
-<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">      </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Skip</span>
-<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">      </span><span class="nt">revision</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">platformdb.example.org-aaa</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">spec</span><span class="p">:</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">triggers</span><span class="p">:</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">cluster</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">test</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">      </span><span class="nt">action</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Skip</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">      </span><span class="nt">revision</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">platformdb.example.org-aaa</span>
 </code></pre></div>
 <h3 id="dry-run-chain">Dry-run chain<a class="headerlink" href="#dry-run-chain" title="Permanent link">&para;</a></h3>
 <p>Set <code>spec.dryRunChain: true</code> on the pipeline. When the previous <code>CompositionRollout</code> is <code>spec.dryRun</code> and the simulation has finished (<code>status.rollouts[].dryRun.completedAt</code>), the promoter records the <code>Start</code> it would have written on <code>status.hops[].wouldStart</code>. It does not append that trigger. The reason is <code>DryRunRecorded</code>.</p>

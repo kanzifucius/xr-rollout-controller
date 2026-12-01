@@ -6,13 +6,13 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Canary rollouts of Crossplane CompositionRevisions onto Manual composite resources.">
+        <meta name="description" content="Roll Crossplane v2 CompositionRevisions onto Manual composite resources. Local is the default; remote and hub are alpha.">
       
       
         <meta name="author" content="XR Rollout Controller maintainers">
       
       
-        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/latest/environment/">
+        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/dev/environment/">
       
       
         <link rel="prev" href="../canary/">
@@ -553,7 +553,7 @@
   <span class="md-ellipsis">
     
   
-    Local
+    Local mode
   
 
     
@@ -581,7 +581,7 @@
   <span class="md-ellipsis">
     
   
-    Remote
+    Remote mode (alpha)
   
 
     
@@ -609,7 +609,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub mode (alpha)
   
 
     
@@ -771,7 +771,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -799,7 +799,7 @@
   <span class="md-ellipsis">
     
   
-    Canary and promotion
+    Canary, soak, and waves
   
 
     
@@ -893,7 +893,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -1227,8 +1227,7 @@
 
 
 <h1 id="environment-gate">Environment gate<a class="headerlink" href="#environment-gate" title="Permanent link">&para;</a></h1>
-<p>The same <code>CompositionRollout</code> manifest can be synced to every cluster. Each controller knows its own environment from the process flag <code>--environment</code> (Helm value <code>environment</code>, default <code>dev</code>).</p>
-<p>After soak, the controller looks up <code>spec.promotion.environments[&lt;flag&gt;]</code>:</p>
+<p>After soak, the controller looks up <code>spec.promotion.environments[&lt;environment&gt;]</code>.</p>
 <table>
 <thead>
 <tr>
@@ -1247,7 +1246,31 @@
 </tr>
 </tbody>
 </table>
-<p>If the flag's name is missing from the map, <code>defaultPolicy</code> applies. That field defaults to <code>ManualApproval</code>, so an unknown environment waits for a human.</p>
+<p>If that name is missing from the map, <code>defaultPolicy</code> applies. That field defaults to <code>ManualApproval</code>, so an unknown environment waits for a human.</p>
+<p>The environment name depends on the mode:</p>
+<table>
+<thead>
+<tr>
+<th>Mode</th>
+<th>Where the name comes from</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>local</code></td>
+<td>This pod's <code>--environment</code> (Helm <code>environment</code>, default <code>dev</code>).</td>
+</tr>
+<tr>
+<td><code>remote</code></td>
+<td>The spoke pod's <code>--environment</code>. The management install only appends <code>Start</code> and does not apply this gate.</td>
+</tr>
+<tr>
+<td><code>hub</code></td>
+<td>The annotation <code>rollouts.platform.example.org/environment</code> on the kubeconfig Secret. A missing or empty annotation does not patch and does not write status. The hub pod's <code>--environment</code> is not the key.</td>
+</tr>
+</tbody>
+</table>
+<p>The same manifest can be synced everywhere. A spoke installed with <code>--set environment=prod</code>, or a hub Secret annotated <code>prod</code>, waits when the map below says <code>prod: ManualApproval</code>. A <code>dev</code> install promotes on its own.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">promotion</span><span class="p">:</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">defaultPolicy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ManualApproval</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">environments</span><span class="p">:</span>
@@ -1256,8 +1279,6 @@
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">    </span><span class="nt">acceptance</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ManualApproval</span>
 <a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">    </span><span class="nt">prod</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">ManualApproval</span>
 </code></pre></div>
-<p>A cluster installed with <code>--set environment=prod</code> waits. A cluster installed with <code>--set environment=dev</code> promotes on its own. The manifest does not change.</p>
-<p>In local mode the pod flag is the key. In remote and hub mode it is not read for engaged clusters. The kubeconfig Secret annotation <code>rollouts.platform.example.org/environment</code> is the key. See <a href="../getting-started/remote/">Remote</a> and <a href="../getting-started/hub/">Hub</a>.</p>
 <p><code>AwaitingApproval</code> is also a status condition on the <code>CompositionRollout</code>, so a release process can watch one object instead of the whole fleet.</p>
 <p>The approval itself is a <code>spec.triggers</code> entry, not an annotation. See <a href="../triggers/">Triggers</a>.</p>
 <p>Cross-cluster order is a different mechanism from <code>spec.promotion.environments</code>. The environment map still decides <code>AutoPromote</code> or <code>ManualApproval</code> inside the cluster after soak. See <a href="../promotion/">Promotion across clusters</a>.</p>

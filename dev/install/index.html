@@ -6,13 +6,13 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Canary rollouts of Crossplane CompositionRevisions onto Manual composite resources.">
+        <meta name="description" content="Roll Crossplane v2 CompositionRevisions onto Manual composite resources. Local is the default; remote and hub are alpha.">
       
       
         <meta name="author" content="XR Rollout Controller maintainers">
       
       
-        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/latest/install/">
+        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/dev/install/">
       
       
         <link rel="prev" href="../getting-started/hub/">
@@ -553,7 +553,7 @@
   <span class="md-ellipsis">
     
   
-    Local
+    Local mode
   
 
     
@@ -581,7 +581,7 @@
   <span class="md-ellipsis">
     
   
-    Remote
+    Remote mode (alpha)
   
 
     
@@ -609,7 +609,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub mode (alpha)
   
 
     
@@ -846,7 +846,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -874,7 +874,7 @@
   <span class="md-ellipsis">
     
   
-    Canary and promotion
+    Canary, soak, and waves
   
 
     
@@ -958,7 +958,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -1333,6 +1333,7 @@
 
 
 <h1 id="install">Install<a class="headerlink" href="#install" title="Permanent link">&para;</a></h1>
+<p>Install the public chart, then set <code>mode</code>. <code>local</code> is the default and does not use the alpha multi-cluster library. <code>remote</code> and <code>hub</code> do: <a href="https://github.com/kubernetes-sigs/multicluster-runtime">sigs.k8s.io/multicluster-runtime</a> v0.20.4-alpha.7 is not a GA API. Pick the mode in <a href="../getting-started/local/">Local mode</a>, <a href="../getting-started/remote/">Remote mode</a>, or <a href="../getting-started/hub/">Hub mode</a> before you rely on this command.</p>
 <p>Releases publish a multi-arch controller image and a Helm chart to GHCR. Both packages are public: pull and install them without a registry login or an image pull secret.</p>
 <p>Chart <code>--version</code> is SemVer <strong>without</strong> a leading <code>v</code>. Image tags <strong>keep</strong> <code>v</code>. A pre-release chart keeps the suffix, for example <code>1.2.3-rc.1</code>.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>helm<span class="w"> </span>install<span class="w"> </span>xr-rollout-controller<span class="w"> </span><span class="se">\</span>
@@ -1340,7 +1341,8 @@
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span>--version<span class="w"> </span><span class="m">1</span>.2.3<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span>--namespace<span class="w"> </span>xr-rollout-controller-system<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">  </span>--create-namespace<span class="w"> </span><span class="se">\</span>
-<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">  </span>--set<span class="w"> </span><span class="nv">environment</span><span class="o">=</span>dev
+<a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">  </span>--set<span class="w"> </span><span class="nv">mode</span><span class="o">=</span><span class="nb">local</span><span class="w"> </span><span class="se">\</span>
+<a id="__codelineno-0-7" name="__codelineno-0-7" href="#__codelineno-0-7"></a><span class="w">  </span>--set<span class="w"> </span><span class="nv">environment</span><span class="o">=</span>dev
 </code></pre></div>
 <p>Replace <code>1.2.3</code> with the chart version (the git tag with the leading <code>v</code> removed). The chart installs the CompositionRollout CRD, the controller Deployment, RBAC, a metrics Service, and the example ValidatingAdmissionPolicy.</p>
 <h2 id="image">Image<a class="headerlink" href="#image" title="Permanent link">&para;</a></h2>
@@ -1398,12 +1400,12 @@
 <tr>
 <td><code>environment</code></td>
 <td><code>dev</code></td>
-<td>Passed as <code>--environment</code>. Local mode uses it. Remote and hub read the Secret annotation instead.</td>
+<td>Passed as <code>--environment</code>. This is the promotion key in local mode and on each remote spoke. Hub reads <code>rollouts.platform.example.org/environment</code> on the kubeconfig Secret instead.</td>
 </tr>
 <tr>
 <td><code>mode</code></td>
 <td><code>local</code></td>
-<td><code>local</code>, <code>remote</code>, or <code>hub</code>. See <a href="../getting-started/local/">Getting started</a>.</td>
+<td><code>local</code> (default), <code>remote</code>, or <code>hub</code>. Remote and hub are alpha.</td>
 </tr>
 <tr>
 <td><code>forceOwnership</code></td>

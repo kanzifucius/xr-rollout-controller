@@ -6,13 +6,13 @@
       <meta charset="utf-8">
       <meta name="viewport" content="width=device-width,initial-scale=1">
       
-        <meta name="description" content="Canary rollouts of Crossplane CompositionRevisions onto Manual composite resources.">
+        <meta name="description" content="Roll Crossplane v2 CompositionRevisions onto Manual composite resources. Local is the default; remote and hub are alpha.">
       
       
         <meta name="author" content="XR Rollout Controller maintainers">
       
       
-        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/latest/crd/">
+        <link rel="canonical" href="https://kanzifucius.github.io/xr-rollout-controller/dev/crd/">
       
       
         <link rel="prev" href="../cli/">
@@ -29,7 +29,7 @@
     
     
       
-        <title>The CRD - XR Rollout Controller</title>
+        <title>CompositionRollout - XR Rollout Controller</title>
       
     
     
@@ -122,7 +122,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              The CRD
+              CompositionRollout
             
           </span>
         </div>
@@ -553,7 +553,7 @@
   <span class="md-ellipsis">
     
   
-    Local
+    Local mode
   
 
     
@@ -581,7 +581,7 @@
   <span class="md-ellipsis">
     
   
-    Remote
+    Remote mode (alpha)
   
 
     
@@ -609,7 +609,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub mode (alpha)
   
 
     
@@ -780,7 +780,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -798,7 +798,7 @@
   <span class="md-ellipsis">
     
   
-    The CRD
+    CompositionRollout
   
 
     
@@ -918,7 +918,7 @@
   <span class="md-ellipsis">
     
   
-    Canary and promotion
+    Canary, soak, and waves
   
 
     
@@ -1002,7 +1002,7 @@
   <span class="md-ellipsis">
     
   
-    Hub
+    Hub reference
   
 
     
@@ -1417,6 +1417,7 @@
 
 <h1 id="compositionrollout">CompositionRollout<a class="headerlink" href="#compositionrollout" title="Permanent link">&para;</a></h1>
 <p><code>CompositionRollout</code> is a cluster-scoped custom resource (<code>rollouts.platform.example.org/v1alpha1</code>). The short name is <code>xrollout</code>. One object covers a team's compositions. Each composition has its own revision stream and its own phase.</p>
+<p>In hub mode set <code>spec.cluster</code>. Leave <code>kubeconfigSecretRef</code> unset to use a Secret of that same name, or set <code>kubeconfigSecretRef.name</code> when this rollout needs its own Secret. Both are hub only. The sample below is a local-mode object: <code>spec.cluster</code> is empty.</p>
 <p>XRs are in scope when <code>spec.crossplane.compositionRef.name</code> matches a listed composition and <code>compositionUpdatePolicy</code> is <code>Manual</code>. An optional <code>xrSelector</code> narrows that set by namespace or labels.</p>
 <h2 id="spec">Spec<a class="headerlink" href="#spec" title="Permanent link">&para;</a></h2>
 <table>
@@ -1457,7 +1458,7 @@
 </tr>
 <tr>
 <td><code>canary</code></td>
-<td>How the first subset is chosen. See <a href="../canary/">Canary and promotion</a>.</td>
+<td>How the first subset is chosen. See <a href="../canary/">Canary, soak, and waves</a>.</td>
 </tr>
 <tr>
 <td><code>soak</code></td>
