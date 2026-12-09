@@ -46,7 +46,7 @@ config/                     # kubebuilder CRD, RBAC, samples, kustomize installe
 
 Phase changes belong in `internal/rollout` (`Transition` and the trigger helpers). The reconciler applies that decision: list the fleet from the cache, patch, write status. Keep the state machine free of Kubernetes clients so table tests stay in `internal/rollout`.
 
-Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, and `CanaryStrategy` exhaustively. The `default` arm must assign the value to a `never` type (see `impossiblePhase` and `impossibleTriggerAction`) so a new variant fails the build.
+Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, and `CanaryStrategy` exhaustively (same for the promoter's `PromotionApproval` and `PromotionTriggerAction`). List every known constant before `default`; use `impossible*` helpers (`never` return) for unknown API values. The `exhaustive` golangci-lint rule (`default-signifies-exhaustive: false`) fails the lint job when a new constant is omitted.
 
 ## Behaviour that must stay true
 
