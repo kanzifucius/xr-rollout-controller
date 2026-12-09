@@ -198,8 +198,8 @@ jobs:
           # must show them. crds/ is omitted from helm template.
           rendered="$(helm template xr-rollout-controller "${chart}")"
           printf '%s\n' "${rendered}" | grep -F "ghcr.io/kanzifucius/xr-rollout-controller:${GITHUB_REF_NAME}"
-          printf '%s\n' "${rendered}" | grep -F "name: compositionrollouts.rollouts.platform.example.org"
-          printf '%s\n' "${rendered}" | grep -F "name: promotionpipelines.rollouts.platform.example.org"
+          printf '%s\n' "${rendered}" | grep -F "name: compositionrollouts.xp.kanzifucius.io"
+          printf '%s\n' "${rendered}" | grep -F "name: promotionpipelines.xp.kanzifucius.io"
 
       - name: Push Helm chart to GHCR
         env:
