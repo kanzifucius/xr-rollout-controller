@@ -70,7 +70,7 @@ Helm installs CRDs from `crds/` on the first install and does not upgrade them. 
 
 Each GitHub Release also attaches `install.yaml` and `compositionrollouts.crd.yaml`. `install.yaml` includes the CRDs, RBAC, and the controller Deployment pinned to the release image. It does not set `--environment` (the binary default is `dev`) and it does not include the ValidatingAdmissionPolicy. Use the Helm chart when you need the environment flag and the policy.
 
-`install.yaml` is built from `config/`. In that tree, `aggregationRule` on the XR ClusterRole is nested under `metadata`, which the API server rejects. The Helm chart places `aggregationRule` at the top level. Prefer the chart until that manifest is corrected.
+`install.yaml` is built from `config/`. Prefer the Helm chart when you need `--environment` or the ValidatingAdmissionPolicy.
 
 ```bash
 gh release download v1.2.3 --repo kanzifucius/xr-rollout-controller --pattern install.yaml

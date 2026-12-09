@@ -64,7 +64,7 @@ Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, and `CanaryStrateg
 
 ## Helm and release
 
-The chart is the supported install. `aggregationRule` on the XR ClusterRole is a top-level field in the chart. In `config/` it is still nested under `metadata`, which the API server rejects. Do not "fix" the chart by copying that nesting. Prefer the chart over `install.yaml` until that manifest is corrected.
+The chart is the supported install. `aggregationRule` on the XR ClusterRole is a top-level field (never under `metadata`). `TestAggregationRuleMustNotNestUnderMetadata` guards `config/rbac` and the chart; nesting was rejected by the API server in 291b3e3 / PR #2.
 
 `make build-installer` rewrites `config/manager` image settings. Do not commit that kustomize edit.
 

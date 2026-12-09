@@ -112,7 +112,7 @@ docker pull ghcr.io/kanzifucius/xr-rollout-controller:latest
 
 Each GitHub Release also attaches `install.yaml` (from `make build-installer`), `compositionrollouts.crd.yaml`, and the `xr-rollout` binaries. `install.yaml` includes the CRDs, RBAC, and the controller Deployment pinned to the release image. It does not set `--environment` (the binary default is `dev`) and it does not include the ValidatingAdmissionPolicy. Use the Helm chart to set the environment and install the policy.
 
-`install.yaml` is built from `config/`. In that tree, `aggregationRule` on the XR ClusterRole is nested under `metadata`, which the API server rejects. The Helm chart places `aggregationRule` at the top level of the ClusterRole. Prefer the chart until that manifest is corrected.
+`install.yaml` is built from `config/`. Prefer the Helm chart when you need `--environment` or the ValidatingAdmissionPolicy.
 
 Release assets are public with the repository. Download one and apply it:
 

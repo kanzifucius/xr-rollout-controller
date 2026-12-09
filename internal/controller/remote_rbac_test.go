@@ -59,9 +59,6 @@ func TestHubSpokeRoleReadsCompositionsAndDoesNotGrantRollouts(t *testing.T) {
 	if strings.Count(string(raw), "\naggregationRule:") != 1 {
 		t.Fatalf("aggregationRule count = %d", strings.Count(string(raw), "\naggregationRule:"))
 	}
-	if strings.Contains(string(raw), "metadata:\n  aggregationRule:") {
-		t.Fatal("aggregationRule nested under metadata")
-	}
 	if !strings.Contains(string(raw), `xp.kanzifucius.io/aggregate-to-rollout-controller: "true"`) {
 		t.Fatal("missing aggregate label")
 	}
