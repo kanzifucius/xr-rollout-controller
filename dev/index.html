@@ -1365,7 +1365,7 @@
 <li>Watch a cluster-scoped <code>CompositionRollout</code> and new <code>CompositionRevision</code> objects for the compositions it names.</li>
 <li>Canary a frozen subset (label, count, or percent) and patch those XRs first.</li>
 <li>Soak until the canaries hold <code>Ready=True</code> and <code>Synced=True</code> for the configured duration.</li>
-<li>Gate the waves with <code>AutoPromote</code> or <code>ManualApproval</code>. In <code>local</code>, and on each <code>remote</code> spoke, the key is that pod's <code>--environment</code>. In <code>hub</code>, the key is the annotation <code>rollouts.platform.example.org/environment</code> on the kubeconfig Secret.</li>
+<li>Gate the waves with <code>AutoPromote</code> or <code>ManualApproval</code>. In <code>local</code>, and on each <code>remote</code> spoke, the key is that pod's <code>--environment</code>. In <code>hub</code>, the key is the annotation <code>xp.kanzifucius.io/environment</code> on the kubeconfig Secret.</li>
 <li>Wave the remainder in bounded batches.</li>
 </ol>
 <h2 id="where-to-start">Where to start<a class="headerlink" href="#where-to-start" title="Permanent link">&para;</a></h2>

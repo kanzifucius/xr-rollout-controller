@@ -1400,7 +1400,7 @@
 <tr>
 <td><code>environment</code></td>
 <td><code>dev</code></td>
-<td>Passed as <code>--environment</code>. This is the promotion key in local mode and on each remote spoke. Hub reads <code>rollouts.platform.example.org/environment</code> on the kubeconfig Secret instead.</td>
+<td>Passed as <code>--environment</code>. This is the promotion key in local mode and on each remote spoke. Hub reads <code>xp.kanzifucius.io/environment</code> on the kubeconfig Secret instead.</td>
 </tr>
 <tr>
 <td><code>mode</code></td>
@@ -1445,8 +1445,8 @@
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">  </span>--namespace<span class="w"> </span>xr-rollout-controller-system<span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">  </span>--set<span class="w"> </span><span class="nv">environment</span><span class="o">=</span>prod
 </code></pre></div>
-<p>Approve and Resume triggers are rejected unless the caller is in the group <code>rollouts.platform.example.org:release-managers</code>. Set <code>admissionPolicy.enabled=false</code> to skip that policy.</p>
-<p>XR access is aggregated from ClusterRoles labelled <code>rollouts.platform.example.org/aggregate-to-rollout-controller=true</code>. The chart binds that aggregate ClusterRole to the controller ServiceAccount. <code>aggregationRule</code> is a top-level field on the ClusterRole.</p>
+<p>Approve and Resume triggers are rejected unless the caller is in the group <code>xp.kanzifucius.io:release-managers</code>. Set <code>admissionPolicy.enabled=false</code> to skip that policy.</p>
+<p>XR access is aggregated from ClusterRoles labelled <code>xp.kanzifucius.io/aggregate-to-rollout-controller=true</code>. The chart binds that aggregate ClusterRole to the controller ServiceAccount. <code>aggregationRule</code> is a top-level field on the ClusterRole.</p>
 <p>Helm installs CRDs from <code>crds/</code> on the first install and does not upgrade them. After a chart upgrade, apply the <code>compositionrollouts.crd.yaml</code> asset from the GitHub Release.</p>
 <h2 id="release-manifests">Release manifests<a class="headerlink" href="#release-manifests" title="Permanent link">&para;</a></h2>
 <p>Each GitHub Release also attaches <code>install.yaml</code> and <code>compositionrollouts.crd.yaml</code>. <code>install.yaml</code> includes the CRDs, RBAC, and the controller Deployment pinned to the release image. It does not set <code>--environment</code> (the binary default is <code>dev</code>) and it does not include the ValidatingAdmissionPolicy. Use the Helm chart when you need the environment flag and the policy.</p>

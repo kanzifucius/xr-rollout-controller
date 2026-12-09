@@ -1340,7 +1340,7 @@
 </code></pre></div>
 <p>Append that entry with <code>xr-rollout approve team-payments --composition platformdb.example.org --revision platformdb.example.org-9f8a2c1</code>. The command is a server-side apply of one trigger, field manager <code>xr-rollout-cli</code>. See <a href="../cli/">xr-rollout CLI</a>. A client-side apply of the whole <code>CompositionRollout</code> takes ownership of the trigger list, including a promoter <code>Start</code>.</p>
 <h2 id="admission">Admission<a class="headerlink" href="#admission" title="Permanent link">&para;</a></h2>
-<p>The chart's ValidatingAdmissionPolicy allows <code>Start</code> and <code>Abort</code> for any caller who can update the object. <code>Approve</code> and <code>Resume</code> require the group <code>rollouts.platform.example.org:release-managers</code>. Approve, Resume, and Abort must set <code>revision</code>.</p>
+<p>The chart's ValidatingAdmissionPolicy allows <code>Start</code> and <code>Abort</code> for any caller who can update the object. <code>Approve</code> and <code>Resume</code> require the group <code>xp.kanzifucius.io:release-managers</code>. Approve, Resume, and Abort must set <code>revision</code>.</p>
 <p>Disable the policy with <code>--set admissionPolicy.enabled=false</code> only when another control covers that group.</p>
 <p>The message order for a successful Approve is <a href="../architecture/sequence/">Approve sequence</a>.</p>
 

@@ -1363,7 +1363,7 @@
 </tr>
 <tr>
 <td><code>promotion</code></td>
-<td>The policy for this rollout's environment. Local mode and a remote spoke use <code>--environment</code>. Hub mode uses the Secret annotation <code>rollouts.platform.example.org/environment</code>.</td>
+<td>The policy for this rollout's environment. Local mode and a remote spoke use <code>--environment</code>. Hub mode uses the Secret annotation <code>xp.kanzifucius.io/environment</code>.</td>
 </tr>
 <tr>
 <td><code>wouldUpdate</code></td>
@@ -1385,7 +1385,7 @@
 <p>Set <code>spec.dryRunChain: true</code> on the <code>PromotionPipeline</code> to record the <code>Start</code> that a finished dry-run predecessor would have written. The record is <code>status.hops[].wouldStart</code>. The promoter still does not write it, and a dry run still does not set <code>completedAt</code>, publish phase <code>Completed</code>, or patch XRs. Leave <code>dryRunChain</code> unset to keep the hop <code>Blocked</code>.</p>
 <h2 id="trying-it">Trying it<a class="headerlink" href="#trying-it" title="Permanent link">&para;</a></h2>
 <p>Set <code>dryRun: true</code> and a short <code>soak.duration</code> on a copy of the object you want to test. Watch:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>compositionrollouts.rollouts.platform.example.org<span class="w"> </span>-o<span class="w"> </span>wide
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>kubectl<span class="w"> </span>get<span class="w"> </span>compositionrollouts.xp.kanzifucius.io<span class="w"> </span>-o<span class="w"> </span>wide
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>kubectl<span class="w"> </span>get<span class="w"> </span>compositionrollout<span class="w"> </span>team-payments<span class="w"> </span>-o<span class="w"> </span><span class="nv">jsonpath</span><span class="o">=</span><span class="s1">'{.status.rollouts[0].dryRun}'</span>
 </code></pre></div>
 <p>Confirm an XR revision ref is unchanged:</p>

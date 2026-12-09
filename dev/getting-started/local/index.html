@@ -1370,7 +1370,7 @@
 <h2 id="rbac">RBAC<a class="headerlink" href="#rbac" title="Permanent link">&para;</a></h2>
 <p>The chart binds the manager ClusterRole to the controller ServiceAccount. That account can update <code>CompositionRollout</code>, including status, and it can read Compositions and CompositionRevisions.</p>
 <p>XR access is a second ClusterRole, <code>&lt;release&gt;-xr-access</code>. <code>aggregationRule</code> sits at the top level of that role, not under <code>metadata</code>. It selects every ClusterRole labelled:</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">rollouts.platform.example.org/aggregate-to-rollout-controller</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">xp.kanzifucius.io/aggregate-to-rollout-controller</span><span class="p">:</span><span class="w"> </span><span class="s">"true"</span>
 </code></pre></div>
 <p>Label one ClusterRole per XR API group. The chart binds the aggregate role to the same ServiceAccount. <code>config/rbac/xr_aggregate_role.yaml</code> is the example. The only XR write is a server-side apply of <code>spec.crossplane.compositionRevisionRef.name</code> on Manual XRs, field manager <code>xr-rollout-controller</code>.</p>
 <h2 id="example">Example<a class="headerlink" href="#example" title="Permanent link">&para;</a></h2>
@@ -1386,7 +1386,7 @@
 <a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">  </span>--set<span class="w"> </span><span class="nv">environment</span><span class="o">=</span>dev
 </code></pre></div>
 <p>Replace <code>1.2.3</code> with the chart version. <code>environment</code> here is the key in <code>spec.promotion.environments</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rollouts.platform.example.org/v1alpha1</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">xp.kanzifucius.io/v1alpha1</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CompositionRollout</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="nt">metadata</span><span class="p">:</span>
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a><span class="w">  </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">team-payments</span>
