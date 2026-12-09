@@ -85,7 +85,7 @@ Design notes that are not on the site: [docs/xr-rollout-controller-plan.md](docs
 ## Pull requests
 
 1. Branch from `main`.
-2. Run `make test` and `make lint`. After an API field change, also run `make generate manifests` and copy the CRD into `charts/xr-rollout-controller/crds/` so Helm and `config/crd` stay aligned.
+2. Run `make test` and `make lint`. After an API field change, also run `make generate manifests sync-chart-crds`. `make test` fails when the Helm chart CRDs drift from `config/crd/bases`.
 3. Open a pull request. The template asks what changed and how you tested it.
 4. Tests and Lint must pass.
 

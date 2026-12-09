@@ -18,6 +18,7 @@ User docs: [https://kanzifucius.github.io/xr-rollout-controller/](https://kanzif
 
 ```bash
 make generate manifests   # controller-gen (deepcopy, CRDs, RBAC)
+make sync-chart-crds      # copy config/crd/bases into the Helm chart
 make test                 # unit tests; envtest skips when Kubebuilder assets are absent
 make lint                 # golangci-lint (version pinned in the Makefile)
 make docker-build IMG=xr-rollout-controller:dev
@@ -95,4 +96,4 @@ New Go files use the Apache-2.0 header in `hack/boilerplate.go.txt`.
 
 Tests in `internal/rollout` are table-style or direct `Transition` cases, call `t.Parallel()`, and use `t.Fatalf` with the got value. Do not add a Kubernetes client to those tests.
 
-After API field changes, run `make generate manifests` and copy the CRD into `charts/xr-rollout-controller/crds/` so Helm and `config/crd` stay aligned.
+After API field changes, run `make generate manifests sync-chart-crds`. `make test` runs `hack/chart_crds_test.sh`, which fails when the Helm chart CRDs drift from `config/crd/bases`.

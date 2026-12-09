@@ -45,6 +45,11 @@ help: ## Display this help.
 manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	$(CONTROLLER_GEN) rbac:roleName=manager-role crd webhook paths="./..." output:crd:artifacts:config=config/crd/bases
 
+.PHONY: sync-chart-crds
+sync-chart-crds: manifests ## Copy generated CRDs into the Helm chart.
+	cp config/crd/bases/xp.kanzifucius.io_compositionrollouts.yaml charts/xr-rollout-controller/crds/compositionrollouts.yaml
+	cp config/crd/bases/xp.kanzifucius.io_promotionpipelines.yaml charts/xr-rollout-controller/crds/promotionpipelines.yaml
+
 .PHONY: generate
 generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
 	$(CONTROLLER_GEN) object:headerFile="hack/boilerplate.go.txt" paths="./..."
@@ -61,8 +66,12 @@ vet: ## Run go vet against code.
 test-release-tag: ## Check stable and pre-release tag classification.
 	bash hack/release-tag_test.sh
 
+.PHONY: test-chart-crds
+test-chart-crds: ## Check Helm chart CRDs match config/crd/bases.
+	bash hack/chart_crds_test.sh
+
 .PHONY: test
-test: test-release-tag manifests generate fmt vet setup-envtest ## Run tests.
+test: test-release-tag test-chart-crds manifests generate fmt vet setup-envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test $$(go list ./... | grep -v /e2e) -coverprofile cover.out
 
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.
