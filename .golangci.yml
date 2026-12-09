@@ -16,12 +16,18 @@ issues:
       linters:
         - dupl
         - lll
+    # Bubble Tea key switches are not project enums.
+    - path: "internal/cli/tui/"
+      linters:
+        - exhaustive
+
 linters:
   disable-all: true
   enable:
     - dupl
     - errcheck
     - copyloopvar
+    - exhaustive
     - ginkgolinter
     - goconst
     - gocyclo
@@ -42,6 +48,12 @@ linters:
     - unused
 
 linters-settings:
+  exhaustive:
+    # A default arm alone must not hide a newly added enum constant. List every
+    # known RolloutPhase / TriggerAction / PromotionPolicy / CanaryStrategy
+    # (and the promoter's PromotionApproval / PromotionTriggerAction) before
+    # default; use impossible* helpers for the unknown-API path.
+    default-signifies-exhaustive: false
   revive:
     rules:
       - name: comment-spacings

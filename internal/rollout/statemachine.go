@@ -169,7 +169,13 @@ func isMidRollout(phase rolloutsv1alpha1.RolloutPhase) bool {
 		rolloutsv1alpha1.PhaseAwaitingApproval,
 		rolloutsv1alpha1.PhasePromoting:
 		return true
+	case rolloutsv1alpha1.PhaseIdle,
+		rolloutsv1alpha1.PhasePaused,
+		rolloutsv1alpha1.PhaseCompleted,
+		rolloutsv1alpha1.PhaseAborted:
+		return false
 	default:
+		_ = impossiblePhase(phase, Output{})
 		return false
 	}
 }
@@ -311,7 +317,17 @@ func applyResumeTrigger(in Input, out Output) (bool, Output) {
 func applyAbortTrigger(in Input, out Output) (bool, Output) {
 	switch in.Phase {
 	case rolloutsv1alpha1.PhaseAwaitingApproval, rolloutsv1alpha1.PhasePaused:
+	case rolloutsv1alpha1.PhaseIdle,
+		rolloutsv1alpha1.PhaseCanarying,
+		rolloutsv1alpha1.PhaseSoaking,
+		rolloutsv1alpha1.PhasePromoting,
+		rolloutsv1alpha1.PhaseCompleted,
+		rolloutsv1alpha1.PhaseAborted:
+		out.AcknowledgeTrigger = true
+		out.TriggerOutcome = TriggerOutcomeStale
+		return true, out
 	default:
+		_ = impossiblePhase(in.Phase, out)
 		out.AcknowledgeTrigger = true
 		out.TriggerOutcome = TriggerOutcomeStale
 		return true, out
