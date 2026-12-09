@@ -64,7 +64,7 @@ helm install xr-rollout-controller \
   --set environment=dev
 ```
 
-Replace `1.2.3` with the chart version. That is the git tag with the leading `v` removed. The chart installs the CompositionRollout CRD, the controller Deployment, RBAC, a metrics Service, and the example ValidatingAdmissionPolicy.
+Replace `1.2.3` with the chart version. That is the git tag with the leading `v` removed. The chart installs the CompositionRollout and PromotionPipeline CRDs, the controller Deployment, RBAC, a metrics Service, and the example ValidatingAdmissionPolicy.
 
 | Value | Default | Purpose |
 |-------|---------|---------|
@@ -91,7 +91,7 @@ Approve and Resume triggers are rejected unless the caller is in the group `xp.k
 
 XR access is aggregated from ClusterRoles labelled `xp.kanzifucius.io/aggregate-to-rollout-controller=true`. The chart binds that aggregate ClusterRole to the controller ServiceAccount. `aggregationRule` is a top-level field on the ClusterRole.
 
-Helm installs CRDs from `crds/` on the first install and does not upgrade them. After a chart upgrade, apply the `compositionrollouts.crd.yaml` asset from the GitHub Release.
+The chart templates the CompositionRollout and PromotionPipeline CRDs, so this install and a later `helm upgrade` apply both. `helm uninstall` leaves the CRDs in place. A cluster that already has those CRDs from a chart that only shipped them under `crds/` (they were not part of the release) needs one upgrade with `--take-ownership` so Helm can adopt them.
 
 ### Container image
 

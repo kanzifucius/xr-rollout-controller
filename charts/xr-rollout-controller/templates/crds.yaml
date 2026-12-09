@@ -1,0 +1,29 @@
+{{/*
+CompositionRollout and PromotionPipeline are rendered here so helm template,
+helm install, and helm upgrade all include them.
+
+Helm's crds/ directory installs CRDs once and never upgrades them, and
+helm template omits that directory unless --include-crds is set. This API
+is v1alpha1 and changes between releases, so that behaviour drops a new
+CRD and every schema change. An install that applies helm template output
+gets neither object.
+
+The YAML is not passed through the template engine: a description that
+contains a template action would fail the render. helm.sh/resource-policy: keep matches
+the old crds/ uninstall rule. helm uninstall does not delete these CRDs
+or the objects that depend on them.
+*/}}
+{{- range $path := list "files/crds/compositionrollouts.yaml" "files/crds/promotionpipelines.yaml" }}
+{{- $raw := $.Files.Get $path }}
+{{- if not $raw }}
+{{- fail (printf "chart CRD file %s is missing" $path) }}
+{{- end }}
+{{- $rendered := $raw }}
+{{- if not (contains "helm.sh/resource-policy: keep" $raw) }}
+{{- $rendered = regexReplaceAll "(?m)^  annotations:\n" $raw "  annotations:\n    helm.sh/resource-policy: keep\n" }}
+{{- end }}
+{{- if not (contains "helm.sh/resource-policy: keep" $rendered) }}
+{{- fail (printf "chart CRD %s has no metadata.annotations block for helm.sh/resource-policy: keep" $path) }}
+{{- end }}
+{{ $rendered }}
+{{- end }}

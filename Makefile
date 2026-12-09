@@ -61,8 +61,12 @@ vet: ## Run go vet against code.
 test-release-tag: ## Check stable and pre-release tag classification.
 	bash hack/release-tag_test.sh
 
+.PHONY: test-chart-crds
+test-chart-crds: ## Check helm template renders both CRDs.
+	bash hack/chart_crds_test.sh
+
 .PHONY: test
-test: test-release-tag manifests generate fmt vet setup-envtest ## Run tests.
+test: test-release-tag test-chart-crds manifests generate fmt vet setup-envtest ## Run tests.
 	KUBEBUILDER_ASSETS="$(shell $(ENVTEST) use $(ENVTEST_K8S_VERSION) --bin-dir $(LOCALBIN) -p path)" go test $$(go list ./... | grep -v /e2e) -coverprofile cover.out
 
 # TODO(user): To use a different vendor for e2e tests, modify the setup under 'tests/e2e'.

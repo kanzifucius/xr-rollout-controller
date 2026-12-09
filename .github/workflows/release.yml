@@ -188,15 +188,18 @@ jobs:
           version="$(release_chart_version)"
           echo "Packaging chart ${version} (kind ${RELEASE_KIND}) appVersion ${GITHUB_REF_NAME}"
           helm lint charts/xr-rollout-controller
-          helm template xr-rollout-controller charts/xr-rollout-controller --include-crds >/dev/null
           helm package charts/xr-rollout-controller \
             --version "${version}" \
             --app-version "${GITHUB_REF_NAME}" \
             --destination dist
           chart="dist/xr-rollout-controller-${version}.tgz"
           test -s "${chart}"
-          helm template xr-rollout-controller "${chart}" --include-crds \
-            | grep -F "ghcr.io/kanzifucius/xr-rollout-controller:${GITHUB_REF_NAME}"
+          # No --include-crds. Both CRDs are templates, so a default render
+          # must show them. crds/ is omitted from helm template.
+          rendered="$(helm template xr-rollout-controller "${chart}")"
+          printf '%s\n' "${rendered}" | grep -F "ghcr.io/kanzifucius/xr-rollout-controller:${GITHUB_REF_NAME}"
+          printf '%s\n' "${rendered}" | grep -F "name: compositionrollouts.rollouts.platform.example.org"
+          printf '%s\n' "${rendered}" | grep -F "name: promotionpipelines.rollouts.platform.example.org"
 
       - name: Push Helm chart to GHCR
         env:

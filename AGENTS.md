@@ -95,4 +95,4 @@ New Go files use the Apache-2.0 header in `hack/boilerplate.go.txt`.
 
 Tests in `internal/rollout` are table-style or direct `Transition` cases, call `t.Parallel()`, and use `t.Fatalf` with the got value. Do not add a Kubernetes client to those tests.
 
-After API field changes, run `make generate manifests` and copy the CRD into `charts/xr-rollout-controller/crds/` so Helm and `config/crd` stay aligned.
+After API field changes, run `make generate manifests` and copy each CRD into `charts/xr-rollout-controller/files/crds/` so Helm and `config/crd` stay aligned. `templates/crds.yaml` renders those files. Do not put them back in `crds/`: Helm would install that copy and then reject the templated one.
