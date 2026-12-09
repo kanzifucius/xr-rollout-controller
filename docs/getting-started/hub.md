@@ -18,9 +18,9 @@ Set `mode: hub`. Kubeconfig Secrets live in the release namespace, with the same
 
 When `spec.kubeconfigSecretRef` is unset, the Secret name is `spec.cluster`. That is the single-Secret layout below.
 
-A Secret may set `rollouts.platform.example.org/cluster` to the logical cluster. Several Secrets can then share one `spec.cluster`, and each Secret name is a separate client. `spec.cluster` stays the promotion key. The promotion pipeline does not choose the credential.
+A Secret may set `xp.kanzifucius.io/cluster` to the logical cluster. Several Secrets can then share one `spec.cluster`, and each Secret name is a separate client. `spec.cluster` stays the promotion key. The promotion pipeline does not choose the credential.
 
-`rollouts.platform.example.org/environment` is the promotion environment, so `acc` can be `acceptance`. A missing or empty environment annotation does not patch and does not write status. The hub pod's `--environment` is not the key. Local mode does not use this Secret. Remote mode uses one Secret per cluster to append `Start`, and the spoke gate is that pod's `--environment`.
+`xp.kanzifucius.io/environment` is the promotion environment, so `acc` can be `acceptance`. A missing or empty environment annotation does not patch and does not write status. The hub pod's `--environment` is not the key. Local mode does not use this Secret. Remote mode uses one Secret per cluster to append `Start`, and the spoke gate is that pod's `--environment`.
 
 If the named Secret is missing, or its kubeconfig will not parse, that rollout pauses with `CredentialUnavailable`. The pause clears on the next reconcile after the Secret engages. Other rollouts on the same cluster keep going. If the kubeconfig user cannot patch `compositionRevisionRef`, that rollout pauses with `CredentialDenied` until `Resume`.
 
@@ -38,7 +38,7 @@ Crossplane and the XRs. Apply `config/rbac/hub_spoke_role.yaml` (copied to `char
 
 ClusterRole `xr-rollout-hub` can read Compositions and CompositionRevisions. It cannot update a `CompositionRollout`.
 
-ClusterRole `xr-rollout-hub-xr-access` aggregates ClusterRoles labelled `rollouts.platform.example.org/aggregate-to-rollout-controller: "true"` and is bound to User `xr-rollout-hub`. The user name has to match the kubeconfig user. `aggregationRule` is a top-level field. Copy `config/rbac/xr_aggregate_role.yaml` once per XR API group and set that label. Keep this binding when one user may patch every XR type.
+ClusterRole `xr-rollout-hub-xr-access` aggregates ClusterRoles labelled `xp.kanzifucius.io/aggregate-to-rollout-controller: "true"` and is bound to User `xr-rollout-hub`. The user name has to match the kubeconfig user. `aggregationRule` is a top-level field. Copy `config/rbac/xr_aggregate_role.yaml` once per XR API group and set that label. Keep this binding when one user may patch every XR type.
 
 For a team split, bind each kubeconfig user only to that team's XR types. The sample is `config/rbac/hub_spoke_team_role.yaml` (copied to `charts/xr-rollout-controller/files/hub-spoke-team-rbac.yaml`). It is a narrowed ClusterRole per team, plus the composition read role. Do not bind `xr-rollout-hub-xr-access` to those users. The hub ServiceAccount does not get either spoke binding.
 
@@ -83,7 +83,7 @@ metadata:
   labels:
     sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
   annotations:
-    rollouts.platform.example.org/environment: acceptance
+    xp.kanzifucius.io/environment: acceptance
 type: Opaque
 stringData:
   kubeconfig: |
@@ -135,7 +135,7 @@ spec:
         labels:
           sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
         annotations:
-          rollouts.platform.example.org/environment: acceptance
+          xp.kanzifucius.io/environment: acceptance
   data:
     - secretKey: kubeconfig
       remoteRef:
@@ -144,7 +144,7 @@ spec:
 ```
 
 ```yaml
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments
@@ -183,8 +183,8 @@ metadata:
   labels:
     sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
   annotations:
-    rollouts.platform.example.org/cluster: acc
-    rollouts.platform.example.org/environment: acceptance
+    xp.kanzifucius.io/cluster: acc
+    xp.kanzifucius.io/environment: acceptance
 type: Opaque
 stringData:
   kubeconfig: |
@@ -215,8 +215,8 @@ metadata:
   labels:
     sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
   annotations:
-    rollouts.platform.example.org/cluster: acc
-    rollouts.platform.example.org/environment: acceptance
+    xp.kanzifucius.io/cluster: acc
+    xp.kanzifucius.io/environment: acceptance
 type: Opaque
 stringData:
   kubeconfig: |
@@ -258,8 +258,8 @@ spec:
         labels:
           sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
         annotations:
-          rollouts.platform.example.org/cluster: acc
-          rollouts.platform.example.org/environment: acceptance
+          xp.kanzifucius.io/cluster: acc
+          xp.kanzifucius.io/environment: acceptance
   data:
     - secretKey: kubeconfig
       remoteRef:
@@ -282,8 +282,8 @@ spec:
         labels:
           sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
         annotations:
-          rollouts.platform.example.org/cluster: acc
-          rollouts.platform.example.org/environment: acceptance
+          xp.kanzifucius.io/cluster: acc
+          xp.kanzifucius.io/environment: acceptance
   data:
     - secretKey: kubeconfig
       remoteRef:
@@ -292,7 +292,7 @@ spec:
 ```
 
 ```yaml
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments
@@ -315,7 +315,7 @@ spec:
   waves:
     batchSize: "10%"
 ---
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-platform

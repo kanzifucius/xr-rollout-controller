@@ -32,7 +32,7 @@ Append that entry with `xr-rollout approve team-payments --composition platformd
 
 ## Admission
 
-The chart's ValidatingAdmissionPolicy allows `Start` and `Abort` for any caller who can update the object. `Approve` and `Resume` require the group `rollouts.platform.example.org:release-managers`. Approve, Resume, and Abort must set `revision`.
+The chart's ValidatingAdmissionPolicy allows `Start` and `Abort` for any caller who can update the object. `Approve` and `Resume` require the group `xp.kanzifucius.io:release-managers`. Approve, Resume, and Abort must set `revision`.
 
 Disable the policy with `--set admissionPolicy.enabled=false` only when another control covers that group.
 

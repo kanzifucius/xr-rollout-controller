@@ -80,8 +80,8 @@ func hopSourceFrom(ctx context.Context) (hopSource, bool) {
 	return source, ok
 }
 
-// +kubebuilder:rbac:groups=rollouts.platform.example.org,resources=promotionpipelines,verbs=get;list;watch
-// +kubebuilder:rbac:groups=rollouts.platform.example.org,resources=promotionpipelines/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=xp.kanzifucius.io,resources=promotionpipelines,verbs=get;list;watch
+// +kubebuilder:rbac:groups=xp.kanzifucius.io,resources=promotionpipelines/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch
 
 // Reconcile walks one PromotionPipeline and appends a Start when the

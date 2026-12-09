@@ -1,6 +1,6 @@
 # CompositionRollout
 
-`CompositionRollout` is a cluster-scoped custom resource (`rollouts.platform.example.org/v1alpha1`). The short name is `xrollout`. One object covers a team's compositions. Each composition has its own revision stream and its own phase.
+`CompositionRollout` is a cluster-scoped custom resource (`xp.kanzifucius.io/v1alpha1`). The short name is `xrollout`. One object covers a team's compositions. Each composition has its own revision stream and its own phase.
 
 In hub mode set `spec.cluster`. Leave `kubeconfigSecretRef` unset to use a Secret of that same name, or set `kubeconfigSecretRef.name` when this rollout needs its own Secret. Both are hub only. The sample below is a local-mode object: `spec.cluster` is empty.
 
@@ -60,7 +60,7 @@ That keeps Manual `platformdb.example.org` XRs in `payments-prod` with `team=pay
 `canary.labelSelector` does not change the fleet. It chooses the canary set, and only when `canary.strategy` is `LabelSelector`. The strategy is documented in [LabelSelector strategy](canary.md#labelselector-strategy).
 
 ```yaml
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments
@@ -94,7 +94,7 @@ The fleet is Manual `platformdb.example.org` XRs in `payments-dev` or `payments-
 ## Sample
 
 ```yaml
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments

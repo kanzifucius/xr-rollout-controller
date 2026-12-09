@@ -12,7 +12,7 @@ Set `mode: remote`. The chart installs the controller, the `PromotionPipeline` C
 
 The ServiceAccount can update `PromotionPipeline`, including status.
 
-One Secret per cluster, in the release namespace. The [install](../install.md) example uses `xr-rollout-controller-system`. The Secret name is the cluster name (`acc`). On the spoke, Helm `environment` (`--environment`) is the key in `spec.promotion.environments`. Install that spoke with `--set environment=acceptance` when the manifest maps `acceptance` to `ManualApproval`. The annotation `rollouts.platform.example.org/environment` is required in hub mode. Remote mode does not use it for this gate. The chart does not create the Secret. Local mode does not use it.
+One Secret per cluster, in the release namespace. The [install](../install.md) example uses `xr-rollout-controller-system`. The Secret name is the cluster name (`acc`). On the spoke, Helm `environment` (`--environment`) is the key in `spec.promotion.environments`. Install that spoke with `--set environment=acceptance` when the manifest maps `acceptance` to `ManualApproval`. The annotation `xp.kanzifucius.io/environment` is required in hub mode. Remote mode does not use it for this gate. The chart does not create the Secret. Local mode does not use it.
 
 ## Each spoke
 
@@ -59,7 +59,7 @@ metadata:
   labels:
     sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
   annotations:
-    rollouts.platform.example.org/environment: acceptance
+    xp.kanzifucius.io/environment: acceptance
 type: Opaque
 stringData:
   kubeconfig: |
@@ -111,7 +111,7 @@ spec:
         labels:
           sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
         annotations:
-          rollouts.platform.example.org/environment: acceptance
+          xp.kanzifucius.io/environment: acceptance
   data:
     - secretKey: kubeconfig
       remoteRef:
@@ -122,7 +122,7 @@ spec:
 Apply the same object name on each spoke. `dev` can keep `autoStart: true`. Later clusters set `autoStart: false` so they wait for `Start`. Use server-side apply so Git does not own that trigger key. The field manager is `xr-rollout-promoter`.
 
 ```yaml
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments

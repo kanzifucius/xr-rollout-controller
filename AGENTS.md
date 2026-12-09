@@ -8,7 +8,7 @@ The controller rolls Crossplane v2 CompositionRevision upgrades onto Manual comp
 - **Language**: Go 1.23+ (`go.mod`)
 - **Scaffold**: Kubebuilder / controller-runtime
 - **Module path**: `github.com/kanzifucius/xr-rollout-controller`
-- **API**: cluster-scoped `CompositionRollout` (`rollouts.platform.example.org/v1alpha1`, short name `xrollout`)
+- **API**: cluster-scoped `CompositionRollout` (`xp.kanzifucius.io/v1alpha1`, short name `xrollout`)
 - **Crossplane**: v2 only. No claims. XRs may be namespaced or cluster-scoped.
 - **Write surface**: server-side apply of `spec.crossplane.compositionRevisionRef.name` on Manual XRs only. Field manager `xr-rollout-controller`. Never write `compositionUpdatePolicy`, `compositionRef`, labels, or XR schema fields.
 
@@ -60,7 +60,7 @@ Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, and `CanaryStrateg
 - Metrics must not use per-XR labels. `--metrics-aggregate-only` drops the composition label.
 - The promoter only appends a revision-bound `Start` on the next cluster after the previous cluster has completed that revision. It does not patch XRs, `compositionUpdatePolicy`, or `autoStart`. `Paused` and `Aborted` do not promote. Unset `PromotionPipeline` hop fields keep that gate. Opt-in approval, revision match, inter-cluster soak, or a completed-fleet percentage can hold the write. A `Skip` trigger can treat one cluster as satisfied for a named revision. `Skip` does not append `Start` when that cluster's rollout is a dry run.
 - `spec.dryRun: true` simulates that `CompositionRollout`. It does not write `compositionRevisionRef` or `compositionUpdatePolicy`. It does not set `completedAt` or phase `Completed`. The promoter must not append `Start` because either cluster is a dry run. `spec.dryRunChain: true` records that `Start` on the pipeline and still does not append it.
-- `--mode` defaults to `local`. `local` reconciles `CompositionRollout` on this cluster. `remote` only appends `Start`; each spoke runs its own controller. `hub` keeps `CompositionRollout` and status on this install and patches spoke `compositionRevisionRef`. `spec.cluster` is the promotion key. `spec.kubeconfigSecretRef` is hub mode only; when it is unset the Secret name is `spec.cluster`. Several Secrets may share one `spec.cluster`. Hub mode does not also run the local reconciler. The environment for `remote` and `hub` is the kubeconfig Secret annotation `rollouts.platform.example.org/environment`, not the cluster name and not the process `--environment`. The promoter still only appends `Start`.
+- `--mode` defaults to `local`. `local` reconciles `CompositionRollout` on this cluster. `remote` only appends `Start`; each spoke runs its own controller. `hub` keeps `CompositionRollout` and status on this install and patches spoke `compositionRevisionRef`. `spec.cluster` is the promotion key. `spec.kubeconfigSecretRef` is hub mode only; when it is unset the Secret name is `spec.cluster`. Several Secrets may share one `spec.cluster`. Hub mode does not also run the local reconciler. The environment for `remote` and `hub` is the kubeconfig Secret annotation `xp.kanzifucius.io/environment`, not the cluster name and not the process `--environment`. The promoter still only appends `Start`.
 
 ## Helm and release
 

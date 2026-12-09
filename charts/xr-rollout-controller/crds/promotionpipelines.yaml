@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.17.1
-  name: promotionpipelines.rollouts.platform.example.org
+  name: promotionpipelines.xp.kanzifucius.io
 spec:
-  group: rollouts.platform.example.org
+  group: xp.kanzifucius.io
   names:
     kind: PromotionPipeline
     listKind: PromotionPipelineList

@@ -43,7 +43,7 @@ Private forks still need a token with `read:packages` and an image pull secret. 
 |-------|---------|---------|
 | `image.repository` | `ghcr.io/kanzifucius/xr-rollout-controller` | Controller image repository |
 | `image.tag` | chart `appVersion` | Image tag. Release charts set `appVersion` to the git tag, for example `v1.2.3` |
-| `environment` | `dev` | Passed as `--environment`. This is the promotion key in local mode and on each remote spoke. Hub reads `rollouts.platform.example.org/environment` on the kubeconfig Secret instead. |
+| `environment` | `dev` | Passed as `--environment`. This is the promotion key in local mode and on each remote spoke. Hub reads `xp.kanzifucius.io/environment` on the kubeconfig Secret instead. |
 | `mode` | `local` | `local` (default), `remote`, or `hub`. Remote and hub are alpha. |
 | `forceOwnership` | `false` | Force server-side apply ownership of the revision ref |
 | `metricsAggregateOnly` | `false` | Drop per-composition Prometheus labels |
@@ -60,9 +60,9 @@ helm upgrade --install xr-rollout-controller \
   --set environment=prod
 ```
 
-Approve and Resume triggers are rejected unless the caller is in the group `rollouts.platform.example.org:release-managers`. Set `admissionPolicy.enabled=false` to skip that policy.
+Approve and Resume triggers are rejected unless the caller is in the group `xp.kanzifucius.io:release-managers`. Set `admissionPolicy.enabled=false` to skip that policy.
 
-XR access is aggregated from ClusterRoles labelled `rollouts.platform.example.org/aggregate-to-rollout-controller=true`. The chart binds that aggregate ClusterRole to the controller ServiceAccount. `aggregationRule` is a top-level field on the ClusterRole.
+XR access is aggregated from ClusterRoles labelled `xp.kanzifucius.io/aggregate-to-rollout-controller=true`. The chart binds that aggregate ClusterRole to the controller ServiceAccount. `aggregationRule` is a top-level field on the ClusterRole.
 
 Helm installs CRDs from `crds/` on the first install and does not upgrade them. After a chart upgrade, apply the `compositionrollouts.crd.yaml` asset from the GitHub Release.
 

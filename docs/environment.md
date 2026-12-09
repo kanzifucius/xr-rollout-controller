@@ -15,7 +15,7 @@ The environment name depends on the mode:
 |------|---------------------------|
 | `local` | This pod's `--environment` (Helm `environment`, default `dev`). |
 | `remote` | The spoke pod's `--environment`. The management install only appends `Start` and does not apply this gate. |
-| `hub` | The annotation `rollouts.platform.example.org/environment` on the kubeconfig Secret. A missing or empty annotation does not patch and does not write status. The hub pod's `--environment` is not the key. |
+| `hub` | The annotation `xp.kanzifucius.io/environment` on the kubeconfig Secret. A missing or empty annotation does not patch and does not write status. The hub pod's `--environment` is not the key. |
 
 The same manifest can be synced everywhere. A spoke installed with `--set environment=prod`, or a hub Secret annotated `prod`, waits when the map below says `prod: ManualApproval`. A `dev` install promotes on its own.
 

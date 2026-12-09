@@ -44,11 +44,11 @@ const (
 	KubeconfigSecretKey = "kubeconfig"
 	// EnvironmentAnnotation is the per-cluster promotion environment.
 	// It is not the Secret name. Cluster acc may be annotated acceptance.
-	EnvironmentAnnotation = "rollouts.platform.example.org/environment"
+	EnvironmentAnnotation = "xp.kanzifucius.io/environment"
 	// ClusterAnnotation is the logical cluster a kubeconfig Secret targets.
 	// Hub mode reads it. When it is absent the Secret name is the cluster name.
 	// Remote mode ignores it.
-	ClusterAnnotation = "rollouts.platform.example.org/cluster"
+	ClusterAnnotation = "xp.kanzifucius.io/cluster"
 
 	cacheSyncTimeout = 30 * time.Second
 )

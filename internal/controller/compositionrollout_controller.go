@@ -55,9 +55,9 @@ type CompositionRolloutReconciler struct {
 	xrWatches  sync.Map
 }
 
-// +kubebuilder:rbac:groups=rollouts.platform.example.org,resources=compositionrollouts,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=rollouts.platform.example.org,resources=compositionrollouts/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=rollouts.platform.example.org,resources=compositionrollouts/finalizers,verbs=update
+// +kubebuilder:rbac:groups=xp.kanzifucius.io,resources=compositionrollouts,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=xp.kanzifucius.io,resources=compositionrollouts/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=xp.kanzifucius.io,resources=compositionrollouts/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apiextensions.crossplane.io,resources=compositionrevisions,verbs=get;list;watch
 // +kubebuilder:rbac:groups=apiextensions.crossplane.io,resources=compositions,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=events,verbs=create;patch

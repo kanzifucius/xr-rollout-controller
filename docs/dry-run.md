@@ -23,7 +23,7 @@ spec:
 | Field | Meaning |
 |---|---|
 | `active` | `spec.dryRun` is true. |
-| `promotion` | The policy for this rollout's environment. Local mode and a remote spoke use `--environment`. Hub mode uses the Secret annotation `rollouts.platform.example.org/environment`. |
+| `promotion` | The policy for this rollout's environment. Local mode and a remote spoke use `--environment`. Hub mode uses the Secret annotation `xp.kanzifucius.io/environment`. |
 | `wouldUpdate` | Manual XRs that would move, in patch order. `stage` is `Canary` or `Wave`. |
 | `completedAt` | When the simulation finished. |
 
@@ -48,7 +48,7 @@ Set `spec.dryRunChain: true` on the `PromotionPipeline` to record the `Start` th
 Set `dryRun: true` and a short `soak.duration` on a copy of the object you want to test. Watch:
 
 ```bash
-kubectl get compositionrollouts.rollouts.platform.example.org -o wide
+kubectl get compositionrollouts.xp.kanzifucius.io -o wide
 kubectl get compositionrollout team-payments -o jsonpath='{.status.rollouts[0].dryRun}'
 ```
 

@@ -29,7 +29,7 @@ subjects:
 ---
 # aggregationRule is a top-level ClusterRole field. Do not nest it under metadata.
 # Label one ClusterRole per XR API group with
-# rollouts.platform.example.org/aggregate-to-rollout-controller: "true"
+# xp.kanzifucius.io/aggregate-to-rollout-controller: "true"
 # The controller only server-side applies spec.crossplane.compositionRevisionRef.name
 # on Manual XRs. Kubernetes RBAC cannot limit the patch to that field.
 apiVersion: rbac.authorization.k8s.io/v1
@@ -39,7 +39,7 @@ metadata:
 aggregationRule:
   clusterRoleSelectors:
     - matchLabels:
-        rollouts.platform.example.org/aggregate-to-rollout-controller: "true"
+        xp.kanzifucius.io/aggregate-to-rollout-controller: "true"
 rules: []
 ---
 apiVersion: rbac.authorization.k8s.io/v1

@@ -23,7 +23,7 @@ rules:
       - list
       - watch
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts
     verbs:
@@ -35,13 +35,13 @@ rules:
       - update
       - watch
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts/finalizers
     verbs:
       - update
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - promotionpipelines
     verbs:
@@ -49,7 +49,7 @@ rules:
       - list
       - watch
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - promotionpipelines/status
     verbs:
@@ -59,7 +59,7 @@ rules:
   {{- $mode := .Values.mode | default "local" }}
   {{- if or (eq $mode "local") (eq $mode "hub") }}
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts/status
     verbs:
@@ -94,7 +94,7 @@ metadata:
 aggregationRule:
   clusterRoleSelectors:
     - matchLabels:
-        rollouts.platform.example.org/aggregate-to-rollout-controller: "true"
+        xp.kanzifucius.io/aggregate-to-rollout-controller: "true"
 rules: []
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -229,13 +229,13 @@ metadata:
     {{- include "xr-rollout-controller.labels" . | nindent 4 }}
 rules:
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts
     verbs:
       - '*'
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts/status
     verbs:
@@ -249,7 +249,7 @@ metadata:
     {{- include "xr-rollout-controller.labels" . | nindent 4 }}
 rules:
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts
     verbs:
@@ -261,7 +261,7 @@ rules:
       - update
       - watch
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts/status
     verbs:
@@ -275,7 +275,7 @@ metadata:
     {{- include "xr-rollout-controller.labels" . | nindent 4 }}
 rules:
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts
     verbs:
@@ -283,7 +283,7 @@ rules:
       - list
       - watch
   - apiGroups:
-      - rollouts.platform.example.org
+      - xp.kanzifucius.io
     resources:
       - compositionrollouts/status
     verbs:

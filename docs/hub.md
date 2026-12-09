@@ -10,9 +10,9 @@ Setup, the Secret manifests, and `spec.kubeconfigSecretRef` are in [Hub mode](ge
 
 `spec.cluster` is the logical cluster and the promotion key, such as `acc`. When `spec.kubeconfigSecretRef` is unset, the kubeconfig Secret name is `spec.cluster`. A rollout can name another Secret. That is hub mode only. Local mode has no kubeconfig Secrets. Remote mode keeps one Secret per cluster.
 
-The Secret annotation `rollouts.platform.example.org/cluster`, when set, is the logical cluster, so several Secrets can share one `spec.cluster`. Each Secret name is its own client. The promotion pipeline does not choose the credential.
+The Secret annotation `xp.kanzifucius.io/cluster`, when set, is the logical cluster, so several Secrets can share one `spec.cluster`. Each Secret name is its own client. The promotion pipeline does not choose the credential.
 
-The annotation `rollouts.platform.example.org/environment` is the promotion environment, such as `acceptance`. The pod `--environment` flag is not read for these clusters.
+The annotation `xp.kanzifucius.io/environment` is the promotion environment, such as `acceptance`. The pod `--environment` flag is not read for these clusters.
 
 A missing or empty environment annotation stops that reconcile before the cluster client is used. No XR patch, no status write. A Secret whose kubeconfig bytes do not change can still pick up a new annotation. A missing Secret, or a kubeconfig that will not parse, pauses that rollout only. A user that cannot patch `compositionRevisionRef` pauses that rollout only.
 

@@ -43,7 +43,7 @@ The design relies on the following upstream behaviour, per the [Crossplane v2 Co
 
 ## 2. CRD API design
 
-One new CRD: **`CompositionRollout`** (group `rollouts.platform.example.org/v1alpha1`, cluster-scoped — compositions and revisions are cluster-scoped, and a team's XRs may span namespaces). One object per team, covering that team's set of compositions.
+One new CRD: **`CompositionRollout`** (group `xp.kanzifucius.io/v1alpha1`, cluster-scoped — compositions and revisions are cluster-scoped, and a team's XRs may span namespaces). One object per team, covering that team's set of compositions.
 
 ### Go type sketches
 
@@ -291,7 +291,7 @@ type WaveStatus struct {
 ### YAML example
 
 ```yaml
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments
@@ -557,9 +557,9 @@ Clusters host many compositions (confirmed), so series count is linear in compos
 **Controller permissions:**
 
 - `apiextensions.crossplane.io`: `compositionrevisions`, `compositions` — get/list/watch.
-- `rollouts.platform.example.org`: `compositionrollouts` get/list/watch; `compositionrollouts/status` update/patch; events create/patch; leases (leader election).
+- `xp.kanzifucius.io`: `compositionrollouts` get/list/watch; `compositionrollouts/status` update/patch; events create/patch; leases (leader election).
 - **XR types** — get/list/watch/patch. XR groups are arbitrary, which is the hard part. Options, in order of preference:
-  1. **Aggregated ClusterRole:** the controller ships a ClusterRole with an `aggregationRule` selecting label `rollouts.platform.example.org/aggregate-to-rollout-controller: "true"`; the platform team (or a tiny optional helper controller watching XRDs) creates one small labelled ClusterRole per XR group. Explicit, auditable, no wildcards.
+  1. **Aggregated ClusterRole:** the controller ships a ClusterRole with an `aggregationRule` selecting label `xp.kanzifucius.io/aggregate-to-rollout-controller: "true"`; the platform team (or a tiny optional helper controller watching XRDs) creates one small labelled ClusterRole per XR group. Explicit, auditable, no wildcards.
   2. Piggyback on the **Crossplane RBAC manager's** aggregation labels where it is deployed (it already maintains per-XRD ClusterRoles).
   3. Wildcard `*` on a configured list of API groups — simplest, acceptable in single-tenant clusters; rejected as the default.
 

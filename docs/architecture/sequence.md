@@ -7,7 +7,7 @@ A release manager adds an `Approve` trigger. Admission checks the group, the rec
 </div>
 
 <p class="archify-caption">
-  Approve is admitted for <code>rollouts.platform.example.org:release-managers</code>,
+  Approve is admitted for <code>xp.kanzifucius.io:release-managers</code>,
   applied only in <code>AwaitingApproval</code> for the target revision, then acknowledged on status.
   <a href="../approve-sequence.html">Open standalone HTML</a>.
 </p>

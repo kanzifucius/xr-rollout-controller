@@ -87,9 +87,9 @@ helm upgrade --install xr-rollout-controller \
   --set environment=prod
 ```
 
-Approve and Resume triggers are rejected unless the caller is in the group `rollouts.platform.example.org:release-managers`. Set `admissionPolicy.enabled=false` to skip that policy.
+Approve and Resume triggers are rejected unless the caller is in the group `xp.kanzifucius.io:release-managers`. Set `admissionPolicy.enabled=false` to skip that policy.
 
-XR access is aggregated from ClusterRoles labelled `rollouts.platform.example.org/aggregate-to-rollout-controller=true`. The chart binds that aggregate ClusterRole to the controller ServiceAccount. `aggregationRule` is a top-level field on the ClusterRole.
+XR access is aggregated from ClusterRoles labelled `xp.kanzifucius.io/aggregate-to-rollout-controller=true`. The chart binds that aggregate ClusterRole to the controller ServiceAccount. `aggregationRule` is a top-level field on the ClusterRole.
 
 Helm installs CRDs from `crds/` on the first install and does not upgrade them. After a chart upgrade, apply the `compositionrollouts.crd.yaml` asset from the GitHub Release.
 
@@ -134,7 +134,7 @@ Manual control is via `spec.triggers` (`Start` / `Approve` / `Resume` / `Abort`)
 ## RBAC
 
 - Manager role: CompositionRollouts, Composition(Revision)s (read), Events.
-- XR access: aggregate ClusterRole — label per-group roles with `rollouts.platform.example.org/aggregate-to-rollout-controller=true` (see `config/rbac/xr_aggregate_role.yaml`).
+- XR access: aggregate ClusterRole — label per-group roles with `xp.kanzifucius.io/aggregate-to-rollout-controller=true` (see `config/rbac/xr_aggregate_role.yaml`).
 - Example admission policy: `config/policy/approval-vap.yaml`.
 
 ## Development layout

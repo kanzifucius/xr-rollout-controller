@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.17.1
-  name: compositionrollouts.rollouts.platform.example.org
+  name: compositionrollouts.xp.kanzifucius.io
 spec:
-  group: rollouts.platform.example.org
+  group: xp.kanzifucius.io
   names:
     kind: CompositionRollout
     listKind: CompositionRolloutList
