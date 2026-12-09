@@ -27,7 +27,6 @@ subjects:
     name: xr-rollout-hub
     apiGroup: rbac.authorization.k8s.io
 ---
-# aggregationRule is a top-level ClusterRole field. Do not nest it under metadata.
 # Label one ClusterRole per XR API group with
 # xp.kanzifucius.io/aggregate-to-rollout-controller: "true"
 # The controller only server-side applies spec.crossplane.compositionRevisionRef.name
