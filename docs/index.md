@@ -22,7 +22,7 @@ Set `spec.dryRun: true` to simulate that rollout without writing the field. See 
 1. Watch a cluster-scoped `CompositionRollout` and new `CompositionRevision` objects for the compositions it names.
 2. Canary a frozen subset (label, count, or percent) and patch those XRs first.
 3. Soak until the canaries hold `Ready=True` and `Synced=True` for the configured duration.
-4. Gate the waves with `AutoPromote` or `ManualApproval`. In `local`, and on each `remote` spoke, the key is that pod's `--environment`. In `hub`, the key is the annotation `rollouts.platform.example.org/environment` on the kubeconfig Secret.
+4. Gate the waves with `AutoPromote` or `ManualApproval`. In `local`, and on each `remote` spoke, the key is that pod's `--environment`. In `hub`, the key is the annotation `xp.kanzifucius.io/environment` on the kubeconfig Secret.
 5. Wave the remainder in bounded batches.
 
 ## Where to start

@@ -62,7 +62,7 @@ func TestHubSpokeRoleReadsCompositionsAndDoesNotGrantRollouts(t *testing.T) {
 	if strings.Contains(string(raw), "metadata:\n  aggregationRule:") {
 		t.Fatal("aggregationRule nested under metadata")
 	}
-	if !strings.Contains(string(raw), `rollouts.platform.example.org/aggregate-to-rollout-controller: "true"`) {
+	if !strings.Contains(string(raw), `xp.kanzifucius.io/aggregate-to-rollout-controller: "true"`) {
 		t.Fatal("missing aggregate label")
 	}
 	if !strings.Contains(string(raw), "name: xr-rollout-hub-xr-access") {

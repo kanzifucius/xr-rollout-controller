@@ -122,7 +122,7 @@ jobs:
         run: |
           image="${{ needs.image.outputs.image }}:${GITHUB_REF_NAME}"
           make build-installer IMG="${image}"
-          cp config/crd/bases/rollouts.platform.example.org_compositionrollouts.yaml dist/compositionrollouts.crd.yaml
+          cp config/crd/bases/xp.kanzifucius.io_compositionrollouts.yaml dist/compositionrollouts.crd.yaml
           grep -F "${image}" dist/install.yaml
           test -s dist/compositionrollouts.crd.yaml
 

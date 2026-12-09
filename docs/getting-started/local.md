@@ -21,7 +21,7 @@ The chart binds the manager ClusterRole to the controller ServiceAccount. That a
 XR access is a second ClusterRole, `<release>-xr-access`. `aggregationRule` sits at the top level of that role, not under `metadata`. It selects every ClusterRole labelled:
 
 ```yaml
-rollouts.platform.example.org/aggregate-to-rollout-controller: "true"
+xp.kanzifucius.io/aggregate-to-rollout-controller: "true"
 ```
 
 Label one ClusterRole per XR API group. The chart binds the aggregate role to the same ServiceAccount. `config/rbac/xr_aggregate_role.yaml` is the example. The only XR write is a server-side apply of `spec.crossplane.compositionRevisionRef.name` on Manual XRs, field manager `xr-rollout-controller`.
@@ -46,7 +46,7 @@ helm upgrade --install xr-rollout-controller \
 Replace `1.2.3` with the chart version. `environment` here is the key in `spec.promotion.environments`.
 
 ```yaml
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments

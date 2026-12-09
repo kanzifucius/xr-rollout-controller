@@ -3,10 +3,10 @@ kind: ClusterRole
 metadata:
   name: xr-rollout-promoter
 rules:
-  - apiGroups: ["rollouts.platform.example.org"]
+  - apiGroups: ["xp.kanzifucius.io"]
     resources: ["compositionrollouts"]
     verbs: ["get", "list", "watch", "patch", "update"]
-  - apiGroups: ["rollouts.platform.example.org"]
+  - apiGroups: ["xp.kanzifucius.io"]
     resources: ["compositionrollouts/status"]
     verbs: ["get", "list", "watch"]
   - apiGroups: ["apiextensions.crossplane.io"]

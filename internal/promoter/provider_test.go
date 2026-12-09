@@ -65,7 +65,7 @@ func TestSecretClusterName(t *testing.T) {
 
 func TestSecretLogicalCluster(t *testing.T) {
 	t.Parallel()
-	if ClusterAnnotation != "rollouts.platform.example.org/cluster" {
+	if ClusterAnnotation != "xp.kanzifucius.io/cluster" {
 		t.Fatalf("annotation = %s", ClusterAnnotation)
 	}
 	secret := &corev1.Secret{}
@@ -171,7 +171,7 @@ current-context: dev
 
 func TestEnvironmentAnnotation(t *testing.T) {
 	t.Parallel()
-	if EnvironmentAnnotation != "rollouts.platform.example.org/environment" {
+	if EnvironmentAnnotation != "xp.kanzifucius.io/environment" {
 		t.Fatalf("annotation = %s", EnvironmentAnnotation)
 	}
 	p := NewKubeconfigProvider(KubeconfigOptions{Namespace: "xr-rollout"})

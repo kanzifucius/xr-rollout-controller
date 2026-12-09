@@ -1,4 +1,4 @@
-apiVersion: rollouts.platform.example.org/v1alpha1
+apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: team-payments

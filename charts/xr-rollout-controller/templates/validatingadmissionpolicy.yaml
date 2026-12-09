@@ -9,7 +9,7 @@ spec:
   failurePolicy: Fail
   matchConstraints:
     resourceRules:
-      - apiGroups: ["rollouts.platform.example.org"]
+      - apiGroups: ["xp.kanzifucius.io"]
         apiVersions: ["v1alpha1"]
         operations: ["CREATE", "UPDATE"]
         resources: ["compositionrollouts"]
@@ -19,8 +19,8 @@ spec:
         object.spec.triggers.all(t,
           t.action in ["Start", "Abort"] ||
           (has(request.userInfo.groups) &&
-           "rollouts.platform.example.org:release-managers" in request.userInfo.groups))
-      message: "Approve and Resume triggers require membership in rollouts.platform.example.org:release-managers"
+           "xp.kanzifucius.io:release-managers" in request.userInfo.groups))
+      message: "Approve and Resume triggers require membership in xp.kanzifucius.io:release-managers"
     - expression: |
         !has(object.spec.triggers) ||
         object.spec.triggers.all(t,

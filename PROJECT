@@ -2,7 +2,7 @@
 # This file is used to track the info used to scaffold your project
 # and allow the plugins properly work.
 # More info: https://book.kubebuilder.io/reference/project-config.html
-domain: platform.example.org
+domain: kanzifucius.io
 layout:
 - go.kubebuilder.io/v4
 projectName: xr-rollout-controller
@@ -11,8 +11,8 @@ resources:
 - api:
     crdVersion: v1
   controller: true
-  domain: platform.example.org
-  group: rollouts
+  domain: kanzifucius.io
+  group: xp
   kind: CompositionRollout
   path: github.com/kanzifucius/xr-rollout-controller/api/v1alpha1
   version: v1alpha1

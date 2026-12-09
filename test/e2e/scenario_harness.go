@@ -53,7 +53,7 @@ const (
 	helmReleaseVersion     = "v3.18.6"
 	functionPackage        = "xpkg.upbound.io/crossplane-contrib/function-patch-and-transform:v0.11.2"
 	controllerDeploy       = "xr-rollout-controller-controller-manager"
-	rolloutResource        = "compositionrollouts.rollouts.platform.example.org"
+	rolloutResource        = "compositionrollouts.xp.kanzifucius.io"
 	compositionResource    = "compositions.apiextensions.crossplane.io"
 	revisionResource       = "compositionrevisions.apiextensions.crossplane.io"
 
@@ -218,7 +218,7 @@ func rolloutYAML(f seededFleet, spec rolloutSpec) string {
 	}
 
 	var b strings.Builder
-	_, _ = fmt.Fprintf(&b, `apiVersion: rollouts.platform.example.org/v1alpha1
+	_, _ = fmt.Fprintf(&b, `apiVersion: xp.kanzifucius.io/v1alpha1
 kind: CompositionRollout
 metadata:
   name: %s

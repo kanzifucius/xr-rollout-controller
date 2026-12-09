@@ -39,8 +39,8 @@ func TestGeneratedCRDsPassAPIServerValidation(t *testing.T) {
 	}
 	base := filepath.Join(filepath.Dir(file), "..", "..", "config", "crd", "bases")
 	names := []string{
-		"rollouts.platform.example.org_compositionrollouts.yaml",
-		"rollouts.platform.example.org_promotionpipelines.yaml",
+		"xp.kanzifucius.io_compositionrollouts.yaml",
+		"xp.kanzifucius.io_promotionpipelines.yaml",
 	}
 
 	for _, name := range names {
