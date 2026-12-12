@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"net/http"
 	"sync"
 
 	"k8s.io/apimachinery/pkg/api/errors"
@@ -47,6 +48,10 @@ type CompositionRolloutReconciler struct {
 	ForceOwnership       bool
 	MetricsAggregateOnly bool
 	FieldManager         string
+	// Namespace is the only namespace notification Secrets are read from.
+	Namespace string
+	// HTTPClient posts spec.notifications. Nil uses the default client.
+	HTTPClient *http.Client
 
 	mgr        ctrl.Manager
 	controller controller.Controller
@@ -83,6 +88,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		return ctrl.Result{}, err
 	}
 
+	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
 	if cc.clientID != "" {
 		clearCredentialUnavailable(cr)
 	}
@@ -102,6 +108,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 			}
 		}
 		updateRolloutConditions(cr)
+		r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
 		if err := cc.apiClient().Status().Update(ctx, cr); err != nil {
 			return ctrl.Result{}, err
 		}
@@ -140,6 +147,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 
 	cr.Status.ObservedGeneration = cr.Generation
 	updateRolloutConditions(cr)
+	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
 	if err := cc.apiClient().Status().Update(ctx, cr); err != nil {
 		return ctrl.Result{}, err
 	}

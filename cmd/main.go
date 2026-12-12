@@ -44,6 +44,7 @@ import (
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 	"github.com/kanzifucius/xr-rollout-controller/internal/controller"
 	_ "github.com/kanzifucius/xr-rollout-controller/internal/metrics"
+	"github.com/kanzifucius/xr-rollout-controller/internal/notify"
 	"github.com/kanzifucius/xr-rollout-controller/internal/promoter"
 	// +kubebuilder:scaffold:imports
 )
@@ -59,6 +60,16 @@ func init() {
 	utilruntime.Must(rolloutsv1alpha1.AddToScheme(scheme))
 	controller.RegisterCrossplaneUnstructuredTypes(scheme)
 	// +kubebuilder:scaffold:scheme
+}
+
+// notificationSecretNamespace is where webhook Secrets are read.
+// Hub and remote already pass the release namespace. Local mode uses that
+// flag when it is set, then the in-cluster service account namespace.
+func notificationSecretNamespace(flag string) string {
+	if flag != "" {
+		return flag
+	}
+	return controller.ServiceAccountNamespace()
 }
 
 // nolint:gocyclo
@@ -252,6 +263,8 @@ func main() {
 			Environment:          environment,
 			ForceOwnership:       forceOwnership,
 			MetricsAggregateOnly: metricsAggregateOnly,
+			Namespace:            notificationSecretNamespace(promoterSecretNamespace),
+			HTTPClient:           notify.NewClient(),
 		}).SetupWithManager(mgr); err != nil {
 			setupLog.Error(err, "unable to create controller", "controller", "CompositionRollout")
 			os.Exit(1)
@@ -297,6 +310,8 @@ func main() {
 				ForceOwnership:       forceOwnership,
 				MetricsAggregateOnly: metricsAggregateOnly,
 				FieldManager:         "xr-rollout-controller",
+				Namespace:            promoterSecretNamespace,
+				HTTPClient:           notify.NewClient(),
 			}
 			hub := &controller.RemoteReconciler{
 				Inner:     inner,

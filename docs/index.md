@@ -94,6 +94,13 @@ Start, Approve, Resume, and Abort.
 
 <div markdown="1">
 
+**[Notifications](notifications.md)**  
+One POST per phase change, with opt-in wave and trigger calls.
+
+</div>
+
+<div markdown="1">
+
 **[Architecture](architecture/index.md)**  
 Runtime, rollout flow, and the Approve sequence.
 
