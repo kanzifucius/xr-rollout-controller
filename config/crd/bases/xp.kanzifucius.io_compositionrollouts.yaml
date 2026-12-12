@@ -263,6 +263,93 @@ spec:
                 required:
                 - name
                 type: object
+              notifications:
+                description: |-
+                  Notifications are webhook endpoints. The controller that owns status
+                  sends one POST per matching event. An empty stages list means every
+                  phase change. Wave and Trigger are opt-in and are not implied by an
+                  empty list. A failed or timed-out call is recorded on status and is
+                  not retried. The rollout is not paused.
+                items:
+                  description: Notification is one webhook endpoint on a CompositionRollout.
+                  properties:
+                    auth:
+                      description: Auth is per URL. Unset means no auth.
+                      properties:
+                        secretRef:
+                          description: |-
+                            SecretRef is required for Bearer, Header, and Basic.
+                            Name is the Secret name. Namespace defaults to the controller
+                            namespace and must be that namespace when it is set.
+                          properties:
+                            name:
+                              description: Name of the Secret.
+                              maxLength: 253
+                              minLength: 1
+                              type: string
+                            namespace:
+                              description: Namespace of the Secret. Empty uses the
+                                controller namespace.
+                              maxLength: 63
+                              minLength: 1
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type:
+                          allOf:
+                          - enum:
+                            - None
+                            - Bearer
+                            - Header
+                            - Basic
+                          - enum:
+                            - None
+                            - Bearer
+                            - Header
+                            - Basic
+                          default: None
+                          description: |-
+                            Type is None, Bearer, Header, or Basic. Default None.
+                            Bearer reads the key token and sends Authorization: Bearer.
+                            Header sends each Secret key as a header name.
+                            Basic reads the keys username and password.
+                          type: string
+                      type: object
+                    stages:
+                      description: Stages filters events. Empty means every phase
+                        change.
+                      items:
+                        description: |-
+                          NotificationStage selects which events an endpoint receives.
+                          Phase names match a change into that phase. Wave matches wave progress.
+                          Trigger matches an acknowledged trigger. An empty list means every phase
+                          change and does not include Wave or Trigger.
+                        enum:
+                        - Idle
+                        - Canarying
+                        - Soaking
+                        - AwaitingApproval
+                        - Promoting
+                        - Paused
+                        - Completed
+                        - Aborted
+                        - Wave
+                        - Trigger
+                        type: string
+                      type: array
+                      x-kubernetes-list-type: set
+                    url:
+                      description: |-
+                        URL receives one JSON POST per matching event.
+                        http and https only. User info in the URL is rejected.
+                      maxLength: 2048
+                      minLength: 1
+                      type: string
+                  required:
+                  - url
+                  type: object
+                type: array
               onNewRevision:
                 allOf:
                 - enum:
@@ -480,6 +567,56 @@ spec:
                 type: array
                 x-kubernetes-list-map-keys:
                 - type
+                x-kubernetes-list-type: map
+              notificationMisses:
+                description: |-
+                  NotificationMisses records webhook calls that failed or timed out.
+                  The controller does not retry them and does not pause the rollout.
+                  One entry per URL, composition, and stage. A later success for that
+                  same key removes it.
+                items:
+                  description: NotificationMiss is one webhook call that failed or
+                    timed out.
+                  properties:
+                    composition:
+                      type: string
+                    message:
+                      type: string
+                    recordedAt:
+                      format: date-time
+                      type: string
+                    stage:
+                      description: |-
+                        NotificationStage selects which events an endpoint receives.
+                        Phase names match a change into that phase. Wave matches wave progress.
+                        Trigger matches an acknowledged trigger. An empty list means every phase
+                        change and does not include Wave or Trigger.
+                      enum:
+                      - Idle
+                      - Canarying
+                      - Soaking
+                      - AwaitingApproval
+                      - Promoting
+                      - Paused
+                      - Completed
+                      - Aborted
+                      - Wave
+                      - Trigger
+                      type: string
+                    url:
+                      type: string
+                  required:
+                  - composition
+                  - message
+                  - recordedAt
+                  - stage
+                  - url
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - url
+                - composition
+                - stage
                 x-kubernetes-list-type: map
               observedGeneration:
                 description: ObservedGeneration of the spec last acted upon.
