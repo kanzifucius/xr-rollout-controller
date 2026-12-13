@@ -18,7 +18,7 @@
         <link rel="prev" href="../hub/">
       
       
-        <link rel="next" href="../dry-run/">
+        <link rel="next" href="../notifications/">
       
       
         
@@ -709,6 +709,8 @@
       
         
       
+        
+      
     
     
     
@@ -978,6 +980,34 @@
   
 </nav>
       
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../notifications/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Notifications
+  
+
+    
+  </span>
+  
+  
+
+      </a>
     </li>
   
 
@@ -1343,6 +1373,7 @@
 <p>The chart's ValidatingAdmissionPolicy allows <code>Start</code> and <code>Abort</code> for any caller who can update the object. <code>Approve</code> and <code>Resume</code> require the group <code>xp.kanzifucius.io:release-managers</code>. Approve, Resume, and Abort must set <code>revision</code>.</p>
 <p>Disable the policy with <code>--set admissionPolicy.enabled=false</code> only when another control covers that group.</p>
 <p>The message order for a successful Approve is <a href="../architecture/sequence/">Approve sequence</a>.</p>
+<p>An acknowledged trigger can also POST a webhook when an endpoint lists the <code>Trigger</code> stage. See <a href="../notifications/">Notifications</a>.</p>
 
 
 
