@@ -22,6 +22,7 @@ XRs are in scope when `spec.crossplane.compositionRef.name` matches a listed com
 | `promotion` | Per-environment policy after soak. See [Environment gate](environment.md). |
 | `waves` | Batch size, concurrency, and the pause between waves. |
 | `triggers` | Manual `Start`, `Approve`, `Resume`, and `Abort`. See [Triggers](triggers.md). |
+| `notifications` | Webhook URLs, stage filter, and per-URL auth. An empty stage list is every phase change. A miss does not pause the rollout. See [Notifications](notifications.md). |
 
 The controller does not write `compositionUpdatePolicy`, `compositionRef`, labels, or any schema field on the XR. Pinning XRs to Manual is done by the XR author or by the XRD's `defaultCompositionUpdatePolicy`.
 
@@ -145,6 +146,8 @@ Top-level conditions aggregate every composition: `Progressing`, `AwaitingApprov
 | `pauseReason` | Machine-readable reason while `Paused` |
 | `acknowledgedTriggers` | Triggers already consumed, so each entry acts once |
 | `dryRun` | Simulation report: `active`, `promotion`, `wouldUpdate`, `completedAt`. Empty on a real rollout. |
+
+`status.notificationMisses` records a webhook that failed or timed out. One entry per URL, composition, and stage. The controller does not retry it and does not pause the rollout. A later success for that same key removes the entry. See [Notifications](notifications.md).
 
 `kubectl get compositionrollouts` prints the first composition's phase.
 

@@ -61,6 +61,7 @@ func credentialFailure(src ClusterSource, name string) string {
 }
 
 func (r *CompositionRolloutReconciler) writeCredentialPause(ctx context.Context, cr *rolloutsv1alpha1.CompositionRollout, message string) (ctrl.Result, error) {
+	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
 	cr.Status.ObservedGeneration = cr.Generation
 	for i := range cr.Spec.Compositions {
 		st := findCompositionState(&cr.Status, cr.Spec.Compositions[i].Name)
@@ -78,6 +79,8 @@ func (r *CompositionRolloutReconciler) writeCredentialPause(ctx context.Context,
 		}
 	}
 	updateRolloutConditions(cr)
+	// The kubeconfig annotation is unread, so environment stays empty.
+	r.deliverNotifications(ctx, r.Client, r.Recorder, cr.Spec.Cluster, "", beforeRollouts, cr)
 	if err := r.Status().Update(ctx, cr); err != nil {
 		return ctrl.Result{}, err
 	}

@@ -50,9 +50,10 @@ linters:
 linters-settings:
   exhaustive:
     # A default arm alone must not hide a newly added enum constant. List every
-    # known RolloutPhase / TriggerAction / PromotionPolicy / CanaryStrategy
-    # (and the promoter's PromotionApproval / PromotionTriggerAction) before
-    # default; use impossible* helpers for the unknown-API path.
+    # known RolloutPhase / TriggerAction / PromotionPolicy / CanaryStrategy /
+    # NotificationStage / NotificationAuthType (and the promoter's
+    # PromotionApproval / PromotionTriggerAction) before default; use
+    # impossible* helpers for the unknown-API path.
     default-signifies-exhaustive: false
   revive:
     rules:

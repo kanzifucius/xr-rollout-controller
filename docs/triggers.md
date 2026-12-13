@@ -37,3 +37,5 @@ The chart's ValidatingAdmissionPolicy allows `Start` and `Abort` for any caller 
 Disable the policy with `--set admissionPolicy.enabled=false` only when another control covers that group.
 
 The message order for a successful Approve is [Approve sequence](architecture/sequence.md).
+
+An acknowledged trigger can also POST a webhook when an endpoint lists the `Trigger` stage. See [Notifications](notifications.md).

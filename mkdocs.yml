@@ -122,6 +122,7 @@ nav:
       - Promotion across clusters: promotion.md
       - Hub reference: hub.md
       - Triggers: triggers.md
+      - Notifications: notifications.md
       - Dry run: dry-run.md
   - Architecture:
       - architecture/index.md

@@ -82,6 +82,39 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "xr-rollout-controller.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
+{{- if or (eq $mode "local") (eq $mode "hub") }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "xr-rollout-controller.fullname" . }}-notification-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "xr-rollout-controller.labels" . | nindent 4 }}
+rules:
+  - apiGroups:
+      - ""
+    resources:
+      - secrets
+    verbs:
+      - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "xr-rollout-controller.fullname" . }}-notification-secrets
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "xr-rollout-controller.labels" . | nindent 4 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "xr-rollout-controller.fullname" . }}-notification-secrets
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "xr-rollout-controller.serviceAccountName" . }}
+    namespace: {{ .Release.Namespace }}
+{{- end }}
 {{- if eq (.Values.mode | default "local") "local" }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1

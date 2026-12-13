@@ -66,6 +66,22 @@ const (
 	PauseReasonSchemaChange          = "SchemaChange"
 	PauseReasonCredentialUnavailable = "CredentialUnavailable"
 	PauseReasonCredentialDenied      = "CredentialDenied"
+
+	NotificationStageIdle             NotificationStage = "Idle"
+	NotificationStageCanarying        NotificationStage = "Canarying"
+	NotificationStageSoaking          NotificationStage = "Soaking"
+	NotificationStageAwaitingApproval NotificationStage = "AwaitingApproval"
+	NotificationStagePromoting        NotificationStage = "Promoting"
+	NotificationStagePaused           NotificationStage = "Paused"
+	NotificationStageCompleted        NotificationStage = "Completed"
+	NotificationStageAborted          NotificationStage = "Aborted"
+	NotificationStageWave             NotificationStage = "Wave"
+	NotificationStageTrigger          NotificationStage = "Trigger"
+
+	NotificationAuthNone   NotificationAuthType = "None"
+	NotificationAuthBearer NotificationAuthType = "Bearer"
+	NotificationAuthHeader NotificationAuthType = "Header"
+	NotificationAuthBasic  NotificationAuthType = "Basic"
 )
 
 // RolloutPhase is the phase of a single composition's rollout.
@@ -156,6 +172,14 @@ type CompositionRolloutSpec struct {
 	// +listMapKey=revision
 	// +optional
 	Triggers []RolloutTrigger `json:"triggers,omitempty"`
+
+	// Notifications are webhook endpoints. The controller that owns status
+	// sends one POST per matching event. An empty stages list means every
+	// phase change. Wave and Trigger are opt-in and are not implied by an
+	// empty list. A failed or timed-out call is recorded on status and is
+	// not retried. The rollout is not paused.
+	// +optional
+	Notifications []Notification `json:"notifications,omitempty"`
 }
 
 // KubeconfigSecretReference names a kubeconfig Secret.
@@ -276,6 +300,68 @@ type WaveSpec struct {
 	MaxUnhealthy int32 `json:"maxUnhealthy,omitempty"`
 }
 
+// NotificationStage selects which events an endpoint receives.
+// Phase names match a change into that phase. Wave matches wave progress.
+// Trigger matches an acknowledged trigger. An empty list means every phase
+// change and does not include Wave or Trigger.
+// +kubebuilder:validation:Enum=Idle;Canarying;Soaking;AwaitingApproval;Promoting;Paused;Completed;Aborted;Wave;Trigger
+type NotificationStage string
+
+// NotificationAuthType is how one endpoint is authenticated.
+// The credential is read from a Secret. There is no HMAC and no mTLS.
+// +kubebuilder:validation:Enum=None;Bearer;Header;Basic
+type NotificationAuthType string
+
+// Notification is one webhook endpoint on a CompositionRollout.
+type Notification struct {
+	// URL receives one JSON POST per matching event.
+	// http and https only. User info in the URL is rejected.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=2048
+	URL string `json:"url"`
+
+	// Stages filters events. Empty means every phase change.
+	// +listType=set
+	// +optional
+	Stages []NotificationStage `json:"stages,omitempty"`
+
+	// Auth is per URL. Unset means no auth.
+	// +optional
+	Auth *NotificationAuth `json:"auth,omitempty"`
+}
+
+// NotificationAuth reads a credential from a Secret in the controller namespace.
+type NotificationAuth struct {
+	// Type is None, Bearer, Header, or Basic. Default None.
+	// Bearer reads the key token and sends Authorization: Bearer.
+	// Header sends each Secret key as a header name.
+	// Basic reads the keys username and password.
+	// +kubebuilder:validation:Enum=None;Bearer;Header;Basic
+	// +kubebuilder:default=None
+	// +optional
+	Type NotificationAuthType `json:"type,omitempty"`
+
+	// SecretRef is required for Bearer, Header, and Basic.
+	// Name is the Secret name. Namespace defaults to the controller
+	// namespace and must be that namespace when it is set.
+	// +optional
+	SecretRef *NotificationSecretReference `json:"secretRef,omitempty"`
+}
+
+// NotificationSecretReference names the Secret for one endpoint.
+type NotificationSecretReference struct {
+	// Name of the Secret.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// Namespace of the Secret. Empty uses the controller namespace.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=63
+	// +optional
+	Namespace string `json:"namespace,omitempty"`
+}
+
 // RolloutTrigger is the manual control surface.
 type RolloutTrigger struct {
 	// Composition this trigger applies to.
@@ -313,6 +399,17 @@ type CompositionRolloutStatus struct {
 	// +listMapKey=composition
 	// +optional
 	Rollouts []CompositionRolloutState `json:"rollouts,omitempty"`
+
+	// NotificationMisses records webhook calls that failed or timed out.
+	// The controller does not retry them and does not pause the rollout.
+	// One entry per URL, composition, and stage. A later success for that
+	// same key removes it.
+	// +listType=map
+	// +listMapKey=url
+	// +listMapKey=composition
+	// +listMapKey=stage
+	// +optional
+	NotificationMisses []NotificationMiss `json:"notificationMisses,omitempty"`
 }
 
 // CompositionRolloutState is the per-composition state machine snapshot.
@@ -438,6 +535,15 @@ type XRRef struct {
 type PauseReason struct {
 	Reason  string `json:"reason"`
 	Message string `json:"message"`
+}
+
+// NotificationMiss is one webhook call that failed or timed out.
+type NotificationMiss struct {
+	URL         string            `json:"url"`
+	Composition string            `json:"composition"`
+	Stage       NotificationStage `json:"stage"`
+	Message     string            `json:"message"`
+	RecordedAt  metav1.Time       `json:"recordedAt"`
 }
 
 // AcknowledgedTrigger records a consumed trigger.

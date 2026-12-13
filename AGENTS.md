@@ -46,7 +46,7 @@ config/                     # kubebuilder CRD, RBAC, samples, kustomize installe
 
 Phase changes belong in `internal/rollout` (`Transition` and the trigger helpers). The reconciler applies that decision: list the fleet from the cache, patch, write status. Keep the state machine free of Kubernetes clients so table tests stay in `internal/rollout`.
 
-Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, and `CanaryStrategy` exhaustively (same for the promoter's `PromotionApproval` and `PromotionTriggerAction`). List every known constant before `default`; use `impossible*` helpers (`never` return) for unknown API values. The `exhaustive` golangci-lint rule (`default-signifies-exhaustive: false`) fails the lint job when a new constant is omitted.
+Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, `CanaryStrategy`, `NotificationStage`, and `NotificationAuthType` exhaustively (same for the promoter's `PromotionApproval` and `PromotionTriggerAction`). List every known constant before `default`; use `impossible*` helpers (`never` return) for unknown API values. The `exhaustive` golangci-lint rule (`default-signifies-exhaustive: false`) fails the lint job when a new constant is omitted.
 
 ## Behaviour that must stay true
 
@@ -55,6 +55,7 @@ Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, and `CanaryStrateg
 - Soak health is `Ready` and `Synced` both `True`, and stable since the soak started. A mid-window flip to `False` fails that XR.
 - `--environment` selects `spec.promotion.environments[name]`. A missing key uses `defaultPolicy`, which defaults to `ManualApproval`.
 - `spec.triggers` is append-only from the controller's point of view. Acknowledge in status. Do not delete or edit spec. `Approve`, `Resume`, and `Abort` must match the target revision or they are `Stale`.
+- `spec.notifications` is optional. The controller that owns status sends one POST per matching event. An empty `stages` list means every phase change. `Wave` and `Trigger` are opt-in. Auth is none, bearer, a static header map, or basic, from a Secret in the controller namespace. There is no HMAC and no mTLS. A miss is recorded on `status.notificationMisses`, is not retried, and does not pause the rollout.
 - Abort and pause do not revert XRs already moved to the new revision.
 - `spec.suspend` pauses every composition and ignores triggers until it is cleared.
 - Two `CompositionRollout` objects must not claim the same composition. Admission rejects it; the reconciler still pauses on overlap.
