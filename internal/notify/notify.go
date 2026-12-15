@@ -59,6 +59,10 @@ type Delivery struct {
 	CanaryUnhealthy int32
 	WaveCurrent     int32
 	WaveTotal       int32
+	// ChangeNumber is the ticket for this cycle. Empty means no ticket.
+	ChangeNumber string
+	// Metadata is the string map for this cycle. Empty when the Start set none.
+	Metadata map[string]string
 	// Trigger is set only for an acknowledged-trigger event.
 	Trigger *rolloutsv1alpha1.AcknowledgedTrigger
 }
@@ -149,6 +153,8 @@ func deliveriesFor(prev, next rolloutsv1alpha1.CompositionRolloutState) []Delive
 		CanaryUnhealthy: next.Canary.Unhealthy,
 		WaveCurrent:     next.Wave.Current,
 		WaveTotal:       next.Wave.Total,
+		ChangeNumber:    next.ChangeNumber,
+		Metadata:        copyMetadata(next.Metadata),
 	}
 	out := make([]Delivery, 0, 2+len(next.AcknowledgedTriggers))
 	if next.Phase != "" && next.Phase != prev.Phase {
@@ -167,6 +173,17 @@ func deliveriesFor(prev, next rolloutsv1alpha1.CompositionRolloutState) []Delive
 		copied := ack
 		trig.Trigger = &copied
 		out = append(out, trig)
+	}
+	return out
+}
+
+func copyMetadata(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
 	}
 	return out
 }
@@ -219,6 +236,8 @@ type wirePayload struct {
 	PauseReason    *wirePause                         `json:"pauseReason,omitempty"`
 	Cluster        string                             `json:"cluster"`
 	Environment    string                             `json:"environment"`
+	ChangeNumber   string                             `json:"changeNumber,omitempty"`
+	Metadata       map[string]string                  `json:"metadata,omitempty"`
 	Canary         wireCanary                         `json:"canary"`
 	Wave           wireWave                           `json:"wave"`
 	Trigger        *wireTrigger                       `json:"trigger,omitempty"`
@@ -266,6 +285,8 @@ func Payload(rollout, cluster, environment string, d Delivery) ([]byte, error) {
 		Phase:         d.Phase,
 		Cluster:       cluster,
 		Environment:   environment,
+		ChangeNumber:  d.ChangeNumber,
+		Metadata:      copyMetadata(d.Metadata),
 		Canary: wireCanary{
 			Selected:  d.CanarySelected,
 			Healthy:   d.CanaryHealthy,

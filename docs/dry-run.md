@@ -31,7 +31,7 @@ spec:
 
 `updatedXRs` counts XRs whose revision ref already equals the target. A dry run does not increase it. `xr_rollout_updates_total` does not increase either. The phase gauge shows the simulated phase.
 
-Triggers are acknowledged in `acknowledgedTriggers` and are not removed from `spec.triggers`. `Approve`, `Resume`, and `Abort` still have to name the target revision.
+Triggers are acknowledged in `acknowledgedTriggers` and are not removed from `spec.triggers`. `Approve`, `Resume`, and `Abort` still have to name the target revision. A `Start` that opens the simulation copies `changeNumber` and `metadata` onto that cycle, as on a real rollout. An empty change number means no ticket.
 
 Health is the XR's current `Ready` and `Synced` conditions. The dry run does not apply the new CompositionRevision, so those conditions are not evidence about that revision. A canary that is not `Ready` and `Synced` pauses the simulation. XRs that were already recorded in `wouldUpdate` stay there. Nothing is rolled back.
 

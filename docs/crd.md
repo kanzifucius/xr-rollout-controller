@@ -145,6 +145,8 @@ Top-level conditions aggregate every composition: `Progressing`, `AwaitingApprov
 | `wave` | Current wave, total waves, and when the wave soak ends |
 | `pauseReason` | Machine-readable reason while `Paused` |
 | `acknowledgedTriggers` | Triggers already consumed, so each entry acts once |
+| `changeNumber` | Ticket copied from the `Start` that opened this cycle. Empty means no ticket. The next cycle replaces it. |
+| `metadata` | String map copied from that `Start`. The next cycle replaces it. |
 | `dryRun` | Simulation report: `active`, `promotion`, `wouldUpdate`, `completedAt`. Empty on a real rollout. |
 
 `status.notificationMisses` records a webhook that failed or timed out. One entry per URL, composition, and stage. The controller does not retry it and does not pause the rollout. A later success for that same key removes the entry. See [Notifications](notifications.md).

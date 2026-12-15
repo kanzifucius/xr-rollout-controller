@@ -67,6 +67,17 @@ func TestAppendTriggerDoesNotDropExistingEntries(t *testing.T) {
 	if err := AppendRolloutTrigger(ctx, cl, "team-payments", abort); err != nil {
 		t.Fatalf("append Abort: %v", err)
 	}
+	start := rolloutsv1alpha1.RolloutTrigger{
+		Composition:  composition,
+		Action:       rolloutsv1alpha1.TriggerStart,
+		Revision:     "rev-new",
+		Actor:        "cli",
+		ChangeNumber: testChangeNumber,
+		Metadata:     map[string]string{"service": testService},
+	}
+	if err := AppendRolloutTrigger(ctx, cl, "team-payments", start); err != nil {
+		t.Fatalf("append Start: %v", err)
+	}
 
 	got := &rolloutsv1alpha1.CompositionRollout{}
 	if err := cl.Get(ctx, client.ObjectKey{Name: "team-payments"}, got); err != nil {
@@ -76,6 +87,7 @@ func TestAppendTriggerDoesNotDropExistingEntries(t *testing.T) {
 		triggerID(composition, string(rolloutsv1alpha1.TriggerStart), "rev-old"): "xr-rollout-promoter",
 		triggerID(composition, string(rolloutsv1alpha1.TriggerApprove), "rev-a"): "first",
 		triggerID(composition, string(rolloutsv1alpha1.TriggerAbort), "rev-b"):   "cli",
+		triggerID(composition, string(rolloutsv1alpha1.TriggerStart), "rev-new"): "cli",
 	}
 	if len(got.Spec.Triggers) != len(want) {
 		t.Fatalf("triggers = %#v, want %d entries including the promoter Start", got.Spec.Triggers, len(want))
@@ -87,6 +99,11 @@ func TestAppendTriggerDoesNotDropExistingEntries(t *testing.T) {
 		if !ok || actor != trigger.Actor {
 			raw, _ := json.Marshal(got.GetManagedFields())
 			t.Fatalf("trigger %s actor %q, want %q\nmanagedFields %s", id, trigger.Actor, actor, raw)
+		}
+		if trigger.Action == rolloutsv1alpha1.TriggerStart && trigger.Revision == "rev-new" {
+			if trigger.ChangeNumber != testChangeNumber || trigger.Metadata["service"] != testService {
+				t.Fatalf("start change = %#v", trigger)
+			}
 		}
 	}
 	if len(got.Spec.Compositions) != 1 || got.Spec.Compositions[0].Name != composition {

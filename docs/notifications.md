@@ -33,6 +33,8 @@ A dry run still sends when the simulated phase or wave changes. It does not writ
 | `pauseReason` | `reason` and `message` while paused. Omitted otherwise. |
 | `cluster` | `spec.cluster`. Empty in local mode. |
 | `environment` | Promotion environment. `--environment` in local mode. The kubeconfig annotation `xp.kanzifucius.io/environment` in hub mode. Empty when that Secret could not be read. |
+| `changeNumber` | Ticket for this cycle, copied from the `Start` that opened it. Omitted when empty, which means no ticket. Present on every event for that cycle. |
+| `metadata` | String map copied from that `Start`. Omitted when the `Start` set none. Present on every event for that cycle. |
 | `canary` | Counts: `selected`, `healthy`, `unhealthy` |
 | `wave` | `current` and `total` |
 | `stage` | The event: the new phase, `Wave`, or `Trigger` |
@@ -48,6 +50,8 @@ A dry run still sends when the simulated phase or wave changes. It does not writ
   "pauseReason": {"reason": "CanaryUnhealthy", "message": "canary failed"},
   "cluster": "",
   "environment": "dev",
+  "changeNumber": "CHG0012345",
+  "metadata": {"env": "dev", "service": "payments"},
   "canary": {"selected": 1, "healthy": 0, "unhealthy": 1},
   "wave": {"current": 0, "total": 0},
   "stage": "Paused"

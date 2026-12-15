@@ -209,6 +209,10 @@ func newRolloutTriggerCommand(cluster func() (client.Client, error), output *str
 	cmd.Flags().String("composition", "", "Composition the trigger applies to")
 	cmd.Flags().String("revision", "", "CompositionRevision name")
 	cmd.Flags().String("actor", "", "Free-text actor recorded on the trigger")
+	if action == rolloutsv1alpha1.TriggerStart {
+		cmd.Flags().String("change-number", "", "Ticket for this Start. Empty means no ticket")
+		cmd.Flags().StringToString("metadata", nil, "String metadata for this Start, as key=value")
+	}
 	mustMarkRequired(cmd, "composition")
 	mustMarkRequired(cmd, "revision")
 	return cmd
@@ -260,12 +264,29 @@ func rolloutTriggerFromFlags(cmd *cobra.Command, action rolloutsv1alpha1.Trigger
 	if revision == "" {
 		return rolloutsv1alpha1.RolloutTrigger{}, fmt.Errorf("revision is required")
 	}
-	return rolloutsv1alpha1.RolloutTrigger{
+	trigger := rolloutsv1alpha1.RolloutTrigger{
 		Composition: composition,
 		Action:      action,
 		Revision:    revision,
 		Actor:       actor,
-	}, nil
+	}
+	if action != rolloutsv1alpha1.TriggerStart {
+		return trigger, nil
+	}
+	changeNumber, err := cmd.Flags().GetString("change-number")
+	if err != nil {
+		return rolloutsv1alpha1.RolloutTrigger{}, err
+	}
+	metadata, err := cmd.Flags().GetStringToString("metadata")
+	if err != nil {
+		return rolloutsv1alpha1.RolloutTrigger{}, err
+	}
+	if len(metadata) == 0 {
+		metadata = nil
+	}
+	trigger.ChangeNumber = changeNumber
+	trigger.Metadata = metadata
+	return trigger, nil
 }
 
 func pipelineTriggerFromFlags(cmd *cobra.Command) (rolloutsv1alpha1.PromotionTrigger, error) {
