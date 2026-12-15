@@ -380,6 +380,19 @@ type RolloutTrigger struct {
 	// Actor is free-text identification for audit.
 	// +optional
 	Actor string `json:"actor,omitempty"`
+
+	// ChangeNumber is an optional ticket for a Start. Empty means no ticket.
+	// The controller copies it onto the cycle this Start opens.
+	// Approve, Resume, and Abort do not use it.
+	// +optional
+	ChangeNumber string `json:"changeNumber,omitempty"`
+
+	// Metadata is an optional string map for a Start. The controller copies
+	// it onto the cycle this Start opens. Approve, Resume, and Abort do not
+	// use it.
+	// +mapType=atomic
+	// +optional
+	Metadata map[string]string `json:"metadata,omitempty"`
 }
 
 // CompositionRolloutStatus is the observed state.
@@ -452,6 +465,17 @@ type CompositionRolloutState struct {
 	// not immediately re-trigger it.
 	// +optional
 	AbortedRevision string `json:"abortedRevision,omitempty"`
+
+	// ChangeNumber is the ticket copied from the Start that opened this cycle.
+	// Empty means no ticket. The next cycle replaces it.
+	// +optional
+	ChangeNumber string `json:"changeNumber,omitempty"`
+
+	// Metadata is the string map copied from the Start that opened this cycle.
+	// The next cycle replaces it.
+	// +mapType=atomic
+	// +optional
+	Metadata map[string]string `json:"metadata,omitempty"`
 
 	// AcknowledgedTriggers records consumed triggers.
 	// +optional

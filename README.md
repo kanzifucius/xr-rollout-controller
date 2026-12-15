@@ -129,7 +129,7 @@ kubectl apply -f install.yaml
 
 Cluster-scoped `CompositionRollout` (`xrollout`). Sample: `config/samples/rollouts_v1alpha1_compositionrollout.yaml`.
 
-Manual control is via `spec.triggers` (`Start` / `Approve` / `Resume` / `Abort`), revision-bound and acknowledged in status.
+Manual control is via `spec.triggers` (`Start` / `Approve` / `Resume` / `Abort`), revision-bound and acknowledged in status. A `Start` may set `changeNumber` and `metadata`. An empty change number means no ticket.
 
 ## RBAC
 

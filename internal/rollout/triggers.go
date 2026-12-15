@@ -42,6 +42,34 @@ func IsAcknowledged(ack []rolloutsv1alpha1.AcknowledgedTrigger, action rolloutsv
 	return false
 }
 
+// ApplyCycleChange records the ticket for a cycle that out is opening.
+// An applied Start copies changeNumber and metadata. An empty changeNumber
+// clears any previous ticket. A cycle that is not opened by an applied Start
+// clears both. Any other step leaves the current cycle unchanged.
+func ApplyCycleChange(state *rolloutsv1alpha1.CompositionRolloutState, out Output, trigger *rolloutsv1alpha1.RolloutTrigger) {
+	if state == nil || !out.StartRollout {
+		return
+	}
+	state.ChangeNumber = ""
+	state.Metadata = nil
+	if trigger == nil || trigger.Action != rolloutsv1alpha1.TriggerStart || out.TriggerOutcome != TriggerOutcomeApplied {
+		return
+	}
+	state.ChangeNumber = trigger.ChangeNumber
+	state.Metadata = cloneStringMap(trigger.Metadata)
+}
+
+func cloneStringMap(in map[string]string) map[string]string {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for key, value := range in {
+		out[key] = value
+	}
+	return out
+}
+
 // TriggerMatchesRevision reports whether the trigger's revision constraint matches revision.
 // Start may omit revision (matches any / latest).
 func TriggerMatchesRevision(t *rolloutsv1alpha1.RolloutTrigger, revision string) bool {

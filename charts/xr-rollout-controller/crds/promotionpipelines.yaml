@@ -373,9 +373,24 @@ spec:
                         actor:
                           description: Actor is free-text identification for audit.
                           type: string
+                        changeNumber:
+                          description: |-
+                            ChangeNumber is an optional ticket for a Start. Empty means no ticket.
+                            The controller copies it onto the cycle this Start opens.
+                            Approve, Resume, and Abort do not use it.
+                          type: string
                         composition:
                           description: Composition this trigger applies to.
                           type: string
+                        metadata:
+                          additionalProperties:
+                            type: string
+                          description: |-
+                            Metadata is an optional string map for a Start. The controller copies
+                            it onto the cycle this Start opens. Approve, Resume, and Abort do not
+                            use it.
+                          type: object
+                          x-kubernetes-map-type: atomic
                         revision:
                           default: ""
                           description: |-

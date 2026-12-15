@@ -44,13 +44,13 @@ The binary is `bin/xr-rollout`. The symlink above is the same file.
 | `xr-rollout list` | Table of rollouts on this context. |
 | `xr-rollout get NAME` | One rollout: phase, pause reason, canary, revision, cluster. |
 | `xr-rollout pipeline status [NAME]` | Pipeline hops. `xr-rollout pipeline` prints the same status. |
-| `xr-rollout start NAME --composition NAME --revision REV` | Append `Start` on that rollout. |
+| `xr-rollout start NAME --composition NAME --revision REV` | Append `Start` on that rollout. Optional `--change-number` and repeatable `--metadata key=value`. |
 | `xr-rollout approve NAME --composition NAME --revision REV` | Append `Approve` on that rollout. |
 | `xr-rollout resume NAME --composition NAME --revision REV` | Append `Resume` on that rollout. |
 | `xr-rollout abort NAME --composition NAME --revision REV` | Append `Abort` on that rollout. |
 | `xr-rollout skip NAME --cluster NAME --revision REV` | Append `Skip` on that pipeline. |
 
-`--actor` is optional. `skip` also takes `--rollout` and `--composition`. Leave those empty to match every rollout or composition on the cluster.
+`--actor` is optional. `start` also takes `--change-number` and `--metadata key=value`. Repeat `--metadata` for each entry. An empty change number means no ticket. `approve`, `resume`, and `abort` do not take those flags. `skip` also takes `--rollout` and `--composition`. Leave those empty to match every rollout or composition on the cluster.
 
 `approve` here is the in-cluster trigger on `CompositionRollout`. A cross-cluster `Approve` is a `PromotionPipeline` trigger, and this command does not write that one. `skip` is the pipeline trigger. See [Triggers](triggers.md) and [Promotion across clusters](promotion.md).
 

@@ -28,6 +28,8 @@ A hop writes one trigger:
 | `revision` | the completed `CompositionRevision` name |
 | `actor` | `xr-rollout-promoter` |
 
+The promoter does not set `changeNumber` or `metadata` on that `Start`. An empty change number means that cluster's cycle has no ticket. Set them on a `Start` you append when that cycle should name a ticket. See [Triggers](triggers.md).
+
 The field manager is `xr-rollout-promoter`. `Paused` or `Aborted` on the lower cluster leaves the next cluster unstarted. Abort does not roll XRs back.
 
 On a spoke the policy key is that pod's `--environment`. A cluster named `acc` is often installed with `--set environment=acceptance`.

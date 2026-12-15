@@ -212,6 +212,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		state.StartedAt = &now
 		state.SoakEndsAt = nil
 		state.Wave = rolloutsv1alpha1.WaveStatus{}
+		rollout.ApplyCycleChange(state, out, trigger)
 		if cr.Spec.DryRunEnabled() {
 			state.DryRun = rollout.ResetSimulationLog(state.DryRun, cr.Spec.Promotion.PromotionPolicyFor(cc.environment))
 		}

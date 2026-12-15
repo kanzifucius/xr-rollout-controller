@@ -4,6 +4,12 @@
 
 Each entry names the composition, the action, an optional revision, and an optional `actor` string for audit. An omitted `Start` revision is stored as an empty string. That empty string is the map key for latest.
 
+`Start` may also set `changeNumber` and `metadata`. `changeNumber` is a ticket. An empty value means the cycle has no ticket. `metadata` is a map of strings. `Approve`, `Resume`, and `Abort` do not use either field.
+
+The controller copies both onto `status.rollouts[]` for the cycle that `Start` opens, and onto every webhook for that cycle. A `Start` acknowledged as `Stale` does not change them. The next cycle replaces them. A cycle opened by `autoStart`, or by `onNewRevision: Restart`, clears them, so that cycle has no ticket.
+
+The same `CompositionRollout` stays. A new cycle appends one `Start`. The list key is still composition, action, and revision. The CLI and the promoter already append that `Start`.
+
 | Action | When it applies | Revision |
 |--------|-----------------|----------|
 | `Start` | Phase is `Idle`. Begins canarying the latest revision, or the named revision when it is that latest revision. | Optional. An explicit name must be the latest revision. |
@@ -23,12 +29,20 @@ Abort does not revert XRs. Canaries already on the new revision stay there. The 
 spec:
   triggers:
     - composition: platformdb.example.org
+      action: Start
+      revision: platformdb.example.org-9f8a2c1
+      actor: ricardo@example.org
+      changeNumber: CHG0012345
+      metadata:
+        service: payments
+        environment: dev
+    - composition: platformdb.example.org
       action: Approve
       revision: platformdb.example.org-9f8a2c1
       actor: ricardo@example.org
 ```
 
-Append that entry with `xr-rollout approve team-payments --composition platformdb.example.org --revision platformdb.example.org-9f8a2c1`. The command is a server-side apply of one trigger, field manager `xr-rollout-cli`. See [xr-rollout CLI](cli.md). A client-side apply of the whole `CompositionRollout` takes ownership of the trigger list, including a promoter `Start`.
+Append the `Start` with `xr-rollout start team-payments --composition platformdb.example.org --revision platformdb.example.org-9f8a2c1 --change-number CHG0012345 --metadata service=payments --metadata environment=dev`. Append the `Approve` with `xr-rollout approve team-payments --composition platformdb.example.org --revision platformdb.example.org-9f8a2c1`. Each command is a server-side apply of one trigger, field manager `xr-rollout-cli`. See [xr-rollout CLI](cli.md). A client-side apply of the whole `CompositionRollout` takes ownership of the trigger list, including a promoter `Start`.
 
 ## Admission
 

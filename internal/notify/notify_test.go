@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -151,6 +152,44 @@ func TestDeliveriesPhaseWaveAndTrigger(t *testing.T) {
 	}
 }
 
+func TestDeliveriesCarryCycleChange(t *testing.T) {
+	t.Parallel()
+	meta := map[string]string{"service": "payments", "env": "dev"}
+	before := []rolloutsv1alpha1.CompositionRolloutState{{
+		Composition: "db",
+		Phase:       rolloutsv1alpha1.PhasePromoting,
+		Wave:        rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
+	}}
+	after := []rolloutsv1alpha1.CompositionRolloutState{{
+		Composition:  "db",
+		Phase:        rolloutsv1alpha1.PhasePaused,
+		ChangeNumber: "CHG0012345",
+		Metadata:     meta,
+		Wave:         rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
+		AcknowledgedTriggers: []rolloutsv1alpha1.AcknowledgedTrigger{{
+			Action:   rolloutsv1alpha1.TriggerApprove,
+			Revision: "db-1",
+			Outcome:  "Applied",
+		}},
+	}}
+	got := Deliveries(before, after)
+	if len(got) != 3 {
+		t.Fatalf("deliveries = %d, want phase, wave, and trigger", len(got))
+	}
+	for i := range got {
+		if got[i].ChangeNumber != "CHG0012345" {
+			t.Fatalf("delivery %d changeNumber = %q", i, got[i].ChangeNumber)
+		}
+		if !reflect.DeepEqual(got[i].Metadata, meta) {
+			t.Fatalf("delivery %d metadata = %#v", i, got[i].Metadata)
+		}
+	}
+	meta["service"] = "changed"
+	if got[0].Metadata["service"] != "payments" {
+		t.Fatalf("metadata = %#v, want a copy", got[0].Metadata)
+	}
+}
+
 func TestDeliveriesSkipsUnchangedAndWaveDecrease(t *testing.T) {
 	t.Parallel()
 	state := rolloutsv1alpha1.CompositionRolloutState{
@@ -254,6 +293,37 @@ func TestPayloadIncludesTriggerWhenAcknowledged(t *testing.T) {
 	}
 	if got.Stage != "Trigger" || got.Cluster != "" || got.Environment != "dev" {
 		t.Fatalf("stage payload = %+v", got)
+	}
+	if got.ChangeNumber != "" || got.Metadata != nil {
+		t.Fatalf("empty cycle = %q %#v", got.ChangeNumber, got.Metadata)
+	}
+}
+
+func TestPayloadIncludesCycleChangeOnEveryEvent(t *testing.T) {
+	t.Parallel()
+	meta := map[string]string{"service": "payments"}
+	body, err := Payload("team-payments", "", "dev", Delivery{
+		Stage:         rolloutsv1alpha1.NotificationStageSoaking,
+		Composition:   "db",
+		PreviousPhase: rolloutsv1alpha1.PhaseCanarying,
+		Phase:         rolloutsv1alpha1.PhaseSoaking,
+		ChangeNumber:  "CHG0012345",
+		Metadata:      meta,
+	})
+	if err != nil {
+		t.Fatalf("payload: %v", err)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(body)))
+	dec.DisallowUnknownFields()
+	var got payloadView
+	if err := dec.Decode(&got); err != nil {
+		t.Fatalf("decode: %v body=%s", err, body)
+	}
+	if got.ChangeNumber != "CHG0012345" || !reflect.DeepEqual(got.Metadata, meta) {
+		t.Fatalf("cycle = %q %#v", got.ChangeNumber, got.Metadata)
+	}
+	if strings.Contains(string(body), `"trigger"`) {
+		t.Fatalf("phase body included a trigger: %s", body)
 	}
 }
 
@@ -432,7 +502,9 @@ type payloadView struct {
 		Current int32 `json:"current"`
 		Total   int32 `json:"total"`
 	} `json:"wave"`
-	Trigger *struct {
+	ChangeNumber string            `json:"changeNumber,omitempty"`
+	Metadata     map[string]string `json:"metadata,omitempty"`
+	Trigger      *struct {
 		Action   string `json:"action"`
 		Revision string `json:"revision"`
 		Actor    string `json:"actor"`
