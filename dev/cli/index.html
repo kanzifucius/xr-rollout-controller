@@ -1435,7 +1435,7 @@
 </tr>
 <tr>
 <td><code>xr-rollout start NAME --composition NAME --revision REV</code></td>
-<td>Append <code>Start</code> on that rollout.</td>
+<td>Append <code>Start</code> on that rollout. Optional <code>--change-number</code> and repeatable <code>--metadata key=value</code>.</td>
 </tr>
 <tr>
 <td><code>xr-rollout approve NAME --composition NAME --revision REV</code></td>
@@ -1455,7 +1455,7 @@
 </tr>
 </tbody>
 </table>
-<p><code>--actor</code> is optional. <code>skip</code> also takes <code>--rollout</code> and <code>--composition</code>. Leave those empty to match every rollout or composition on the cluster.</p>
+<p><code>--actor</code> is optional. <code>start</code> also takes <code>--change-number</code> and <code>--metadata key=value</code>. Repeat <code>--metadata</code> for each entry. An empty change number means no ticket. <code>approve</code>, <code>resume</code>, and <code>abort</code> do not take those flags. <code>skip</code> also takes <code>--rollout</code> and <code>--composition</code>. Leave those empty to match every rollout or composition on the cluster.</p>
 <p><code>approve</code> here is the in-cluster trigger on <code>CompositionRollout</code>. A cross-cluster <code>Approve</code> is a <code>PromotionPipeline</code> trigger, and this command does not write that one. <code>skip</code> is the pipeline trigger. See <a href="../triggers/">Triggers</a> and <a href="../promotion/">Promotion across clusters</a>.</p>
 <p><code>-o json</code> prints JSON instead of the table. <code>--watch</code> on <code>list</code>, <code>get</code>, and <code>pipeline status</code> polls every 30 seconds.</p>
 <h2 id="terminal-ui">Terminal UI<a class="headerlink" href="#terminal-ui" title="Permanent link">&para;</a></h2>

@@ -1501,6 +1501,7 @@
 </tr>
 </tbody>
 </table>
+<p>The promoter does not set <code>changeNumber</code> or <code>metadata</code> on that <code>Start</code>. An empty change number means that cluster's cycle has no ticket. Set them on a <code>Start</code> you append when that cycle should name a ticket. See <a href="../triggers/">Triggers</a>.</p>
 <p>The field manager is <code>xr-rollout-promoter</code>. <code>Paused</code> or <code>Aborted</code> on the lower cluster leaves the next cluster unstarted. Abort does not roll XRs back.</p>
 <p>On a spoke the policy key is that pod's <code>--environment</code>. A cluster named <code>acc</code> is often installed with <code>--set environment=acceptance</code>.</p>
 <p>Apply spoke <code>CompositionRollout</code> objects with server-side apply, so GitOps does not own the promoter's trigger key. <code>spec.triggers</code> is a map keyed by composition, action, and revision. The controller acknowledges a trigger in status. It does not delete it.</p>

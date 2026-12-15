@@ -1641,6 +1641,14 @@
 <td>Triggers already consumed, so each entry acts once</td>
 </tr>
 <tr>
+<td><code>changeNumber</code></td>
+<td>Ticket copied from the <code>Start</code> that opened this cycle. Empty means no ticket. The next cycle replaces it.</td>
+</tr>
+<tr>
+<td><code>metadata</code></td>
+<td>String map copied from that <code>Start</code>. The next cycle replaces it.</td>
+</tr>
+<tr>
 <td><code>dryRun</code></td>
 <td>Simulation report: <code>active</code>, <code>promotion</code>, <code>wouldUpdate</code>, <code>completedAt</code>. Empty on a real rollout.</td>
 </tr>
