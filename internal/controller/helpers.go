@@ -278,9 +278,11 @@ func findCompositionState(status *rolloutsv1alpha1.CompositionRolloutStatus, nam
 		}
 	}
 	st := rolloutsv1alpha1.CompositionRolloutState{
-		Composition: name,
-		Phase:       rolloutsv1alpha1.PhaseIdle,
+		Composition:          name,
+		Phase:                rolloutsv1alpha1.PhaseIdle,
+		AcknowledgedTriggers: status.RetiredTriggers[name],
 	}
+	delete(status.RetiredTriggers, name)
 	status.Rollouts = append(status.Rollouts, st)
 	return &status.Rollouts[len(status.Rollouts)-1]
 }

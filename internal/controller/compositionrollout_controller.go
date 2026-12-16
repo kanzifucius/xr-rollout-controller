@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"sync"
 
 	"k8s.io/apimachinery/pkg/api/equality"
@@ -88,7 +89,6 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		return ctrl.Result{}, err
 	}
 
-	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
 	beforeStatus := cr.Status.DeepCopy()
 	if cc.clientID != "" {
 		clearCredentialUnavailable(cr)
@@ -97,18 +97,18 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 	targets, err := r.resolveGovernedTargets(ctx, cc, cr)
 	if err != nil {
 		if credentialDenied(err) {
-			return r.writeExpandCredentialDenied(ctx, cc, cr, beforeRollouts, beforeStatus, err)
+			return r.writeExpandCredentialDenied(ctx, cc, cr, beforeStatus, err)
 		}
 		// Discovery/list of Compositions failed (apiGroups path). Pause every
 		// composition we already know about and continue to status write so a
 		// transient list error does not leave siblings without an update.
-		return r.writeGovernedExpandFailed(ctx, cc, cr, beforeRollouts, beforeStatus, err)
+		return r.writeGovernedExpandFailed(ctx, cc, cr, beforeStatus, err)
 	}
 
 	overlap, message, err := r.detectOverlap(ctx, cc, cr)
 	if err != nil {
 		// List failure must not skip status: pause known compositions and write.
-		return r.writeGovernedExpandFailed(ctx, cc, cr, beforeRollouts, beforeStatus,
+		return r.writeGovernedExpandFailed(ctx, cc, cr, beforeStatus,
 			fmt.Errorf("list CompositionRollouts for overlap: %w", err))
 	}
 	if overlap {
@@ -117,7 +117,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 			pauseWithReason(st, rolloutsv1alpha1.PauseReasonOverlap, message)
 			metrics.SetPhase(cc.cluster, cr.Name, targets[i].Name, st.Phase, r.MetricsAggregateOnly)
 		}
-		if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
+		if err := r.finalizeStatus(ctx, cc, cr, beforeStatus); err != nil {
 			return ctrl.Result{}, err
 		}
 		if cc.recorder != nil {
@@ -132,7 +132,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 			pauseWithReason(st, rolloutsv1alpha1.PauseReasonSuspended, "spec.suspend is true")
 			metrics.SetPhase(cc.cluster, cr.Name, targets[i].Name, st.Phase, r.MetricsAggregateOnly)
 		}
-		if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
+		if err := r.finalizeStatus(ctx, cc, cr, beforeStatus); err != nil {
 			return ctrl.Result{}, err
 		}
 		return ctrl.Result{RequeueAfter: periodicRequeue}, nil
@@ -154,7 +154,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		}
 	}
 
-	if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
+	if err := r.finalizeStatus(ctx, cc, cr, beforeStatus); err != nil {
 		return ctrl.Result{}, err
 	}
 
@@ -167,7 +167,6 @@ func (r *CompositionRolloutReconciler) finalizeStatus(
 	ctx context.Context,
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	beforeRollouts []rolloutsv1alpha1.CompositionRolloutState,
 	beforeStatus *rolloutsv1alpha1.CompositionRolloutStatus,
 ) error {
 	cr.Status.ObservedGeneration = cr.Generation
@@ -178,8 +177,8 @@ func (r *CompositionRolloutReconciler) finalizeStatus(
 	if len(cr.Spec.Notifications) == 0 {
 		return nil
 	}
-	missesBefore := cloneNotificationMisses(cr.Status.NotificationMisses)
-	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
+	missesBefore := slices.Clone(cr.Status.NotificationMisses)
+	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, notificationBaseline(beforeStatus, cr.Status.Rollouts), cr)
 	if !equality.Semantic.DeepEqual(missesBefore, cr.Status.NotificationMisses) {
 		if err := cc.apiClient().Status().Update(ctx, cr); err != nil {
 			log.FromContext(ctx).Error(err, "update notification misses", "rollout", cr.Name)

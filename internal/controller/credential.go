@@ -61,7 +61,6 @@ func credentialFailure(src ClusterSource, name string) string {
 }
 
 func (r *CompositionRolloutReconciler) writeCredentialPause(ctx context.Context, cr *rolloutsv1alpha1.CompositionRollout, message string) (ctrl.Result, error) {
-	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
 	beforeStatus := cr.Status.DeepCopy()
 	for _, name := range claimedCompositionNames(cr) {
 		st := findCompositionState(&cr.Status, name)
@@ -69,7 +68,7 @@ func (r *CompositionRolloutReconciler) writeCredentialPause(ctx context.Context,
 	}
 	// The kubeconfig annotation is unread, so environment stays empty.
 	cc := clusterClients{api: r.Client, recorder: r.Recorder, cluster: cr.Spec.Cluster}
-	if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
+	if err := r.finalizeStatus(ctx, cc, cr, beforeStatus); err != nil {
 		return ctrl.Result{}, err
 	}
 	if r.Recorder != nil {
@@ -100,7 +99,6 @@ func (r *CompositionRolloutReconciler) writeExpandCredentialDenied(
 	ctx context.Context,
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	beforeRollouts []rolloutsv1alpha1.CompositionRolloutState,
 	beforeStatus *rolloutsv1alpha1.CompositionRolloutStatus,
 	err error,
 ) (ctrl.Result, error) {
@@ -108,7 +106,7 @@ func (r *CompositionRolloutReconciler) writeExpandCredentialDenied(
 		st := findCompositionState(&cr.Status, name)
 		_ = r.noteCredentialDenied(cc, cr, rolloutsv1alpha1.CompositionTarget{Name: name}, st, err)
 	}
-	if uerr := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); uerr != nil {
+	if uerr := r.finalizeStatus(ctx, cc, cr, beforeStatus); uerr != nil {
 		return ctrl.Result{}, uerr
 	}
 	return ctrl.Result{RequeueAfter: periodicRequeue}, nil

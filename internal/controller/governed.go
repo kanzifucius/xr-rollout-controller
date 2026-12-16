@@ -19,6 +19,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -129,20 +130,43 @@ func (r *CompositionRolloutReconciler) resolveGovernedTargets(
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
 ) ([]rolloutsv1alpha1.CompositionTarget, error) {
-	if len(cr.Spec.APIGroups) == 0 {
-		targets := append([]rolloutsv1alpha1.CompositionTarget(nil), cr.Spec.Compositions...)
-		cr.Status.GovernedCompositions = governedNames(targets)
-		cr.Status.DiscoveredAPIGroups = nil
-		return targets, nil
+	targets := cr.Spec.Compositions
+	var discovered []string
+	if len(cr.Spec.APIGroups) > 0 {
+		refs, err := r.listCompositionRefs(ctx, cc)
+		if err != nil {
+			return nil, err
+		}
+		targets, discovered = expandGovernedTargets(cr.Spec.Compositions, cr.Spec.APIGroups, refs)
 	}
-	refs, err := r.listCompositionRefs(ctx, cc)
-	if err != nil {
-		return nil, err
-	}
-	targets, discovered := expandGovernedTargets(cr.Spec.Compositions, cr.Spec.APIGroups, refs)
 	cr.Status.GovernedCompositions = governedNames(targets)
 	cr.Status.DiscoveredAPIGroups = discovered
+	pruneWithdrawnCompositions(&cr.Status)
 	return targets, nil
+}
+
+// Only a successful expansion, including an empty one, can withdraw a
+// composition. Its append-only triggers remain in spec across re-entry.
+func pruneWithdrawnCompositions(status *rolloutsv1alpha1.CompositionRolloutStatus) {
+	governed := make(map[string]bool, len(status.GovernedCompositions))
+	for _, name := range status.GovernedCompositions {
+		governed[name] = true
+	}
+	status.Rollouts = slices.DeleteFunc(status.Rollouts, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
+		if governed[st.Composition] {
+			return false
+		}
+		if len(st.AcknowledgedTriggers) > 0 {
+			if status.RetiredTriggers == nil {
+				status.RetiredTriggers = make(map[string][]rolloutsv1alpha1.AcknowledgedTrigger)
+			}
+			status.RetiredTriggers[st.Composition] = st.AcknowledgedTriggers
+		}
+		return true
+	})
+	status.NotificationMisses = slices.DeleteFunc(status.NotificationMisses, func(miss rolloutsv1alpha1.NotificationMiss) bool {
+		return !governed[miss.Composition]
+	})
 }
 
 // claimsComposition reports whether this rollout governs compositionName,

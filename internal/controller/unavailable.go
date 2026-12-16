@@ -77,7 +77,6 @@ func (r *CompositionRolloutReconciler) writeGovernedExpandFailed(
 	ctx context.Context,
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	beforeRollouts []rolloutsv1alpha1.CompositionRolloutState,
 	beforeStatus *rolloutsv1alpha1.CompositionRolloutStatus,
 	err error,
 ) (ctrl.Result, error) {
@@ -86,7 +85,7 @@ func (r *CompositionRolloutReconciler) writeGovernedExpandFailed(
 		st := findCompositionState(&cr.Status, name)
 		r.noteCompositionUnavailable(cc, cr, rolloutsv1alpha1.CompositionTarget{Name: name}, st, wrapped)
 	}
-	if uerr := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); uerr != nil {
+	if uerr := r.finalizeStatus(ctx, cc, cr, beforeStatus); uerr != nil {
 		return ctrl.Result{}, uerr
 	}
 	return ctrl.Result{RequeueAfter: periodicRequeue}, nil

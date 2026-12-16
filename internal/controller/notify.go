@@ -180,24 +180,20 @@ func clearNotificationMiss(cr *rolloutsv1alpha1.CompositionRollout, url, composi
 	cr.Status.NotificationMisses = kept
 }
 
-func cloneRolloutStates(in []rolloutsv1alpha1.CompositionRolloutState) []rolloutsv1alpha1.CompositionRolloutState {
-	if len(in) == 0 {
-		return nil
+// Restored acknowledgements are not new Trigger events. Include them in
+// the comparison without resurrecting the retired phase or wave counters.
+func notificationBaseline(before *rolloutsv1alpha1.CompositionRolloutStatus, after []rolloutsv1alpha1.CompositionRolloutState) []rolloutsv1alpha1.CompositionRolloutState {
+	states := before.Rollouts
+	if len(before.RetiredTriggers) == 0 {
+		return states
 	}
-	out := make([]rolloutsv1alpha1.CompositionRolloutState, len(in))
-	for i := range in {
-		in[i].DeepCopyInto(&out[i])
+	for i := range after {
+		name := after[i].Composition
+		if acks := before.RetiredTriggers[name]; len(acks) > 0 {
+			states = append(states, rolloutsv1alpha1.CompositionRolloutState{
+				Composition: name, AcknowledgedTriggers: acks,
+			})
+		}
 	}
-	return out
-}
-
-func cloneNotificationMisses(in []rolloutsv1alpha1.NotificationMiss) []rolloutsv1alpha1.NotificationMiss {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make([]rolloutsv1alpha1.NotificationMiss, len(in))
-	for i := range in {
-		in[i].DeepCopyInto(&out[i])
-	}
-	return out
+	return states
 }

@@ -331,6 +331,24 @@ func (in *CompositionRolloutStatus) DeepCopyInto(out *CompositionRolloutStatus) 
 			(*in)[i].DeepCopyInto(&(*out)[i])
 		}
 	}
+	if in.RetiredTriggers != nil {
+		in, out := &in.RetiredTriggers, &out.RetiredTriggers
+		*out = make(map[string][]AcknowledgedTrigger, len(*in))
+		for key, val := range *in {
+			var outVal []AcknowledgedTrigger
+			if val == nil {
+				(*out)[key] = nil
+			} else {
+				inVal := (*in)[key]
+				in, out := &inVal, &outVal
+				*out = make([]AcknowledgedTrigger, len(*in))
+				for i := range *in {
+					(*in)[i].DeepCopyInto(&(*out)[i])
+				}
+			}
+			(*out)[key] = outVal
+		}
+	}
 	if in.GovernedCompositions != nil {
 		in, out := &in.GovernedCompositions, &out.GovernedCompositions
 		*out = make([]string, len(*in))

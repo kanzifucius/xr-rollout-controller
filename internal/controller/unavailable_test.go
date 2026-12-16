@@ -109,8 +109,7 @@ func TestWriteGovernedExpandFailedPausesKnownCompositions(t *testing.T) {
 	r := &CompositionRolloutReconciler{Client: cl, Recorder: record.NewFakeRecorder(4)}
 	cc := clusterClients{client: cl, recorder: r.Recorder, cluster: "", environment: "dev"}
 	before := cr.Status.DeepCopy()
-	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
-	res, err := r.writeGovernedExpandFailed(context.Background(), cc, cr, beforeRollouts, before, fmt.Errorf("boom"))
+	res, err := r.writeGovernedExpandFailed(context.Background(), cc, cr, before, fmt.Errorf("boom"))
 	if err != nil {
 		t.Fatalf("write: %v", err)
 	}

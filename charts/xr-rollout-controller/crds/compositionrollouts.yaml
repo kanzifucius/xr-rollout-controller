@@ -745,6 +745,38 @@ spec:
                 description: ObservedGeneration of the spec last acted upon.
                 format: int64
                 type: integer
+              retiredTriggers:
+                additionalProperties:
+                  items:
+                    description: AcknowledgedTrigger records a consumed trigger.
+                    properties:
+                      acknowledgedAt:
+                        format: date-time
+                        type: string
+                      action:
+                        description: TriggerAction is a manual control action.
+                        enum:
+                        - Start
+                        - Approve
+                        - Resume
+                        - Abort
+                        type: string
+                      actor:
+                        type: string
+                      outcome:
+                        description: Outcome is Applied or Stale.
+                        type: string
+                      revision:
+                        type: string
+                    required:
+                    - action
+                    - outcome
+                    type: object
+                  type: array
+                description: |-
+                  RetiredTriggers preserves acknowledgements by composition while it
+                  is no longer governed. Restored to rollouts on re-entry.
+                type: object
               rollouts:
                 description: Rollouts tracks one entry per governed composition.
                 items:

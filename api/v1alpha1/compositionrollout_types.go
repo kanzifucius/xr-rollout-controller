@@ -453,6 +453,11 @@ type CompositionRolloutStatus struct {
 	// +optional
 	Rollouts []CompositionRolloutState `json:"rollouts,omitempty"`
 
+	// RetiredTriggers preserves acknowledgements by composition while it
+	// is no longer governed. Restored to rollouts on re-entry.
+	// +optional
+	RetiredTriggers map[string][]AcknowledgedTrigger `json:"retiredTriggers,omitempty"`
+
 	// GovernedCompositions is the expanded set of Composition names this
 	// rollout currently governs (explicit compositions plus apiGroups
 	// discovery). Sorted. Used by the promoter and for overlap checks.

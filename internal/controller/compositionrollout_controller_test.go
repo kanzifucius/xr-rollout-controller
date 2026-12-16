@@ -91,6 +91,18 @@ var _ = Describe("CompositionRollout Controller", func() {
 			By("Cleanup the specific resource instance CompositionRollout")
 			Expect(k8sClient.Delete(ctx, resource)).To(Succeed())
 		})
+		It("persists retired triggers without an active rollout", func() {
+			resource := &rolloutsv1alpha1.CompositionRollout{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, resource)).To(Succeed())
+			resource.Status.RetiredTriggers = map[string][]rolloutsv1alpha1.AcknowledgedTrigger{
+				"withdrawn.example.org": {{Action: rolloutsv1alpha1.TriggerStart, Outcome: "Applied"}},
+			}
+			Expect(k8sClient.Status().Update(ctx, resource)).To(Succeed())
+			saved := &rolloutsv1alpha1.CompositionRollout{}
+			Expect(k8sClient.Get(ctx, typeNamespacedName, saved)).To(Succeed())
+			Expect(saved.Status.Rollouts).To(BeEmpty())
+			Expect(saved.Status.RetiredTriggers["withdrawn.example.org"]).To(HaveLen(1))
+		})
 		It("should successfully reconcile the resource", func() {
 			if !envtestOK {
 				Skip("envtest not available")

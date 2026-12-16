@@ -314,10 +314,7 @@ func TestFinalizeStatusSkipsWebhooksOnStatusUpdateError(t *testing.T) {
 		},
 	}
 	before := cr.Status.DeepCopy()
-	beforeRollouts := []rolloutsv1alpha1.CompositionRolloutState{{
-		Composition: "db.example.org",
-		Phase:       rolloutsv1alpha1.PhaseCanarying,
-	}}
+	before.Rollouts[0].Phase = rolloutsv1alpha1.PhaseCanarying
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(cr).WithObjects(cr).WithInterceptorFuncs(interceptor.Funcs{
 		SubResourceUpdate: func(context.Context, client.Client, string, client.Object, ...client.SubResourceUpdateOption) error {
 			return errors.New("optimistic lock conflict")
@@ -326,7 +323,7 @@ func TestFinalizeStatusSkipsWebhooksOnStatusUpdateError(t *testing.T) {
 
 	r := &CompositionRolloutReconciler{Client: cl, Recorder: record.NewFakeRecorder(4)}
 	cc := clusterClients{client: cl, recorder: r.Recorder, cluster: "local", environment: "dev"}
-	if err := r.finalizeStatus(context.Background(), cc, cr, beforeRollouts, before); err == nil {
+	if err := r.finalizeStatus(context.Background(), cc, cr, before); err == nil {
 		t.Fatal("expected status update error")
 	}
 	if hits.Load() != 0 {
