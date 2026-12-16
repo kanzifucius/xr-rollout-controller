@@ -87,7 +87,7 @@ func latestRevision(ctx context.Context, cl client.Client, composition, wantRevi
 		if !ok {
 			continue
 		}
-		if !have || number > best {
+		if !have || number > best || (number == best && item.GetName() > latest) {
 			have = true
 			best = number
 			latest = item.GetName()
@@ -97,21 +97,16 @@ func latestRevision(ctx context.Context, cl client.Client, composition, wantRevi
 }
 
 func countFleet(
-	ctx context.Context,
 	pipeline *rolloutsv1alpha1.PromotionPipeline,
+	catalog hopSource,
 	fromName, composition, revision string,
 	selector *metav1.LabelSelector,
 	read func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error),
-	clFor func(clusterName string) (client.Client, error),
 ) (int, int, error) {
-	names, compositions, err := catalogFor(ctx, pipeline, clFor)
-	if err != nil {
-		return 0, 0, err
-	}
 	matching := 0
 	completed := 0
-	for _, rolloutName := range names {
-		if !containsName(compositions[rolloutName], composition) {
+	for _, rolloutName := range catalog.rollouts {
+		if !containsName(catalog.compositions[rolloutName], composition) {
 			continue
 		}
 		view, err := read(fromName, rolloutName, composition, revision)

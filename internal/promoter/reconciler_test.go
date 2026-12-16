@@ -438,13 +438,6 @@ func reconcilePreparedRollouts(t *testing.T, pipeline *rolloutsv1alpha1.Promotio
 	for _, name := range rollouts {
 		compositions[name] = []string{testComposition}
 	}
-	ctx := withHopSource(context.Background(), hopSource{
-		rollouts:     append([]string(nil), rollouts...),
-		compositions: compositions,
-	})
-	if !now.IsZero() {
-		ctx = withNow(ctx, now)
-	}
 	read := func(clusterName, rolloutName, composition, _ string) (ClusterView, error) {
 		if composition != testComposition {
 			return ClusterView{Engaged: true, Found: false}, nil
@@ -459,8 +452,18 @@ func reconcilePreparedRollouts(t *testing.T, pipeline *rolloutsv1alpha1.Promotio
 		}
 		return view, nil
 	}
-	return reconcilePipeline(ctx, pipeline, read, writer, func(string) (client.Client, error) {
-		return nil, nil
+	return reconcilePipeline(context.Background(), &pipelineRun{
+		pipeline: pipeline,
+		source: &hopSource{
+			rollouts:     append([]string(nil), rollouts...),
+			compositions: compositions,
+		},
+		now:    now,
+		read:   read,
+		writer: writer,
+		clFor: func(string) (client.Client, error) {
+			return nil, nil
+		},
 	})
 }
 
