@@ -26,6 +26,13 @@ go.work
 *.swo
 *~
 
+# TLC / TLA+ local artefacts (jar is downloaded by make verify)
+verification/states/
+verification/*_TTrace_*
+verification/*.toolbox/
+bin/tla2tools-*.jar
+bin/tla2tools-*.jar.tmp
+
 # MkDocs build output
 /site/
 

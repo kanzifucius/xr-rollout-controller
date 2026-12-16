@@ -130,5 +130,6 @@ nav:
       - Runtime diagram: architecture/runtime.md
       - Rollout flow: architecture/workflow.md
       - Approve sequence: architecture/sequence.md
+      - Formal verification: verification.md
   - Releases: releases.md
   - Contributing: contributing.md
