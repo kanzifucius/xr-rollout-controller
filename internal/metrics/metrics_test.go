@@ -16,7 +16,13 @@ limitations under the License.
 
 package metrics
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/prometheus/client_golang/prometheus/testutil"
+
+	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
+)
 
 func TestLabelsKeepLocalSeriesAndSeparateClusters(t *testing.T) {
 	t.Parallel()
@@ -35,5 +41,35 @@ func TestLabelsKeepLocalSeriesAndSeparateClusters(t *testing.T) {
 	rollout, composition = labels("prod", "team-payments", "platformdb.example.org", true)
 	if rollout != "prod/"+aggregateAll || composition != aggregateAll {
 		t.Fatalf("remote aggregate = %s, %s", rollout, composition)
+	}
+}
+
+func TestDeleteRolloutAndDeletePipelineCleanUpSeries(t *testing.T) {
+	SetPhase("", "cleanup-rollout", "db.example.org", rolloutsv1alpha1.PhaseSoaking, false)
+	SetXRCounts("", "cleanup-rollout", "db.example.org", 10, 2, 10, 0, false)
+	SetCanaryUnhealthy("", "cleanup-rollout", "db.example.org", 1, false)
+
+	if got := testutil.ToFloat64(rolloutPhase.WithLabelValues("cleanup-rollout", "db.example.org", string(rolloutsv1alpha1.PhaseSoaking))); got != 1 {
+		t.Fatalf("phase gauge before delete = %v, want 1", got)
+	}
+	DeleteRollout("", "cleanup-rollout", "db.example.org", false)
+	if got := testutil.ToFloat64(canaryUnhealthy.WithLabelValues("cleanup-rollout", "db.example.org")); got != 0 {
+		t.Fatalf("canary gauge after delete = %v, want 0", got)
+	}
+	canaryUnhealthy.DeleteLabelValues("cleanup-rollout", "db.example.org")
+
+	SetPromotionHops("cleanup-pipe", []PromotionHop{{
+		From:        "dev",
+		To:          "acc",
+		Composition: "db.example.org",
+		Action:      "Recorded",
+		Reason:      "AlreadyWritten",
+	}}, false)
+	DeletePipeline("cleanup-pipe")
+	promotionHopMu.Lock()
+	_, exists := promotionHopSeries["cleanup-pipe"]
+	promotionHopMu.Unlock()
+	if exists {
+		t.Fatal("expected cleanup-pipe entry removed from promotionHopSeries")
 	}
 }

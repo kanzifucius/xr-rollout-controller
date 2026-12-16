@@ -18,6 +18,7 @@ spec:
         !has(object.spec.triggers) ||
         object.spec.triggers.all(t,
           t.action in ["Start", "Abort"] ||
+          (oldObject != null && has(oldObject.spec.triggers) && t in oldObject.spec.triggers) ||
           (has(request.userInfo.groups) &&
            "xp.kanzifucius.io:release-managers" in request.userInfo.groups))
       message: "Approve and Resume triggers require membership in xp.kanzifucius.io:release-managers"
