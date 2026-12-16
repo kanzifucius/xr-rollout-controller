@@ -18,6 +18,7 @@ package sim
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -32,12 +33,15 @@ import (
 )
 
 const (
-	compName     = "db"
-	xrAPIVersion = "example.org/v1"
-	xrKind       = "XDatabase"
-	xrNamespace  = "team"
-	rolloutName  = "primary"
-	overlapName  = "overlap"
+	compName      = "db"
+	compBName     = "cache"
+	xrAPIVersion  = "example.org/v1"
+	xrKind        = "XDatabase"
+	xrKindB       = "XCache"
+	xrNamespace   = "team"
+	rolloutName   = "primary"
+	secondaryName = "secondary"
+	overlapName   = "overlap"
 )
 
 var (
@@ -50,115 +54,216 @@ var (
 	xrGVR = schema.GroupVersionResource{
 		Group: "example.org", Version: "v1", Resource: "xdatabases",
 	}
+	xrBGVR = schema.GroupVersionResource{
+		Group: "example.org", Version: "v1", Resource: "xcaches",
+	}
 )
 
 // XRState is one Manual XR in the simulated fleet.
 type XRState struct {
 	Name     string
 	UID      types.UID
-	Revision string
+	Revision string // CompositionRevision object name (composition-prefixed)
 	Ready    bool
 	Synced   bool
+	Kind     string
 }
 
 // World is the shared cluster snapshot the reconciler reads and patches.
 type World struct {
 	XRs           []XRState
-	LatestRevName string
+	XRsB          []XRState // second composition fleet (interleaved rollout)
+	StaleXRs      []XRState // lagged snapshot for stale list reads
+	StaleXRsB     []XRState
 	LatestRevNum  int64
-	AllRevisions  map[string]int64 // name -> number (kept for mid-rollout history)
+	AllRevisions  map[string]int64 // CompositionRevision name -> number
 	Primary       *rolloutsv1alpha1.CompositionRollout
+	Secondary     *rolloutsv1alpha1.CompositionRollout
 	Overlap       *rolloutsv1alpha1.CompositionRollout // nil when inactive
 	CanaryLimit   int32
 	WaveBatchSize int32
-	SimClock      time.Time // used for XR condition lastTransitionTime
+	SimClock      time.Time
+	SoakDuration  time.Duration
 }
 
 func newWorld(numXRs int, canaryLimit, waveBatch int32) *World {
 	xrs := make([]XRState, numXRs)
+	xrsB := make([]XRState, numXRs)
 	for i := 0; i < numXRs; i++ {
 		xrs[i] = XRState{
 			Name:     fmt.Sprintf("xr-%d", i),
 			UID:      types.UID(fmt.Sprintf("uid-%d", i)),
-			Revision: "rev-1",
+			Revision: revName(compName, 1),
 			Ready:    true,
 			Synced:   true,
+			Kind:     xrKind,
+		}
+		xrsB[i] = XRState{
+			Name:     fmt.Sprintf("xrb-%d", i),
+			UID:      types.UID(fmt.Sprintf("uidb-%d", i)),
+			Revision: revName(compBName, 1),
+			Ready:    true,
+			Synced:   true,
+			Kind:     xrKindB,
 		}
 	}
-	autoStart := true
-	ordering := rolloutsv1alpha1.FleetOrderingFlat
-	// Fleet starts on rev-1; latest is already rev-2 so AutoStart has real work
-	// (avoids a no-op canary where every XR already sits on the target).
+	soak := 2 * time.Second
 	w := &World{
 		XRs:           xrs,
-		LatestRevName: "rev-2",
+		XRsB:          xrsB,
+		StaleXRs:      cloneXRs(xrs),
+		StaleXRsB:     cloneXRs(xrsB),
 		LatestRevNum:  2,
-		AllRevisions:  map[string]int64{"rev-1": 1, "rev-2": 2},
+		AllRevisions:  map[string]int64{},
 		CanaryLimit:   canaryLimit,
 		WaveBatchSize: waveBatch,
 		SimClock:      time.Unix(1_700_000_000, 0).UTC(),
-		Primary: &rolloutsv1alpha1.CompositionRollout{
-			ObjectMeta: metav1.ObjectMeta{Name: rolloutName, Generation: 1},
-			Spec: rolloutsv1alpha1.CompositionRolloutSpec{
-				Compositions:  []rolloutsv1alpha1.CompositionTarget{{Name: compName}},
-				AutoStart:     &autoStart,
-				Ordering:      ordering,
-				OnNewRevision: rolloutsv1alpha1.NewRevisionQueue,
-				Canary: rolloutsv1alpha1.CanarySpec{
-					Strategy: rolloutsv1alpha1.CanaryStrategyCount,
-					Count:    &canaryLimit,
-				},
-				Soak: rolloutsv1alpha1.SoakSpec{
-					Duration: metav1.Duration{Duration: 0},
-				},
-				Promotion: rolloutsv1alpha1.PromotionSpec{
-					DefaultPolicy: rolloutsv1alpha1.PromotionAutoPromote,
-				},
-				Waves: rolloutsv1alpha1.WaveSpec{
-					BatchSize: intstr.FromInt32(waveBatch),
-					WaveSoak:  metav1.Duration{Duration: 0},
-				},
-			},
-		},
+		SoakDuration:  soak,
+		Primary:       newRollout(rolloutName, compName, canaryLimit, waveBatch, soak, true),
+		Secondary:     newRollout(secondaryName, compBName, canaryLimit, waveBatch, soak, true),
 	}
+	w.registerRev(1)
+	w.registerRev(2)
 	return w
 }
 
-func (w *World) xrObjects() []runtime.Object {
-	out := make([]runtime.Object, 0, len(w.XRs)+2+len(w.AllRevisions))
-	out = append(out, &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": compositionGVR.GroupVersion().String(),
-		"kind":       "Composition",
-		"metadata":   map[string]any{"name": compName},
-		"spec": map[string]any{
-			"compositeTypeRef": map[string]any{"apiVersion": xrAPIVersion, "kind": xrKind},
-		},
-	}})
-	for name, num := range w.AllRevisions {
-		out = append(out, &unstructured.Unstructured{Object: map[string]any{
-			"apiVersion": compositionRevisionGVR.GroupVersion().String(),
-			"kind":       "CompositionRevision",
-			"metadata": map[string]any{
-				"name":   name,
-				"labels": map[string]any{xp.CompositionNameLabel: compName},
+func revName(composition string, n int64) string {
+	return fmt.Sprintf("%s-rev-%d", composition, n)
+}
+
+func newRollout(name, composition string, canaryLimit, waveBatch int32, soak time.Duration, autoStart bool) *rolloutsv1alpha1.CompositionRollout {
+	as := autoStart
+	return &rolloutsv1alpha1.CompositionRollout{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Generation: 1},
+		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
+			Compositions:  []rolloutsv1alpha1.CompositionTarget{{Name: composition}},
+			AutoStart:     &as,
+			Ordering:      rolloutsv1alpha1.FleetOrderingFlat,
+			OnNewRevision: rolloutsv1alpha1.NewRevisionQueue,
+			Canary: rolloutsv1alpha1.CanarySpec{
+				Strategy: rolloutsv1alpha1.CanaryStrategyCount,
+				Count:    &canaryLimit,
 			},
-			"spec": map[string]any{"revision": num},
-		}})
+			Soak: rolloutsv1alpha1.SoakSpec{
+				Duration: metav1.Duration{Duration: soak},
+			},
+			Promotion: rolloutsv1alpha1.PromotionSpec{
+				DefaultPolicy: rolloutsv1alpha1.PromotionAutoPromote,
+			},
+			Waves: rolloutsv1alpha1.WaveSpec{
+				BatchSize: intstr.FromInt32(waveBatch),
+				WaveSoak:  metav1.Duration{Duration: 0},
+			},
+		},
 	}
-	for _, xr := range w.XRs {
-		out = append(out, w.xrUnstructured(xr))
+}
+
+func cloneXRs(in []XRState) []XRState {
+	out := make([]XRState, len(in))
+	copy(out, in)
+	return out
+}
+
+func (w *World) refreshStale() {
+	w.StaleXRs = cloneXRs(w.XRs)
+	w.StaleXRsB = cloneXRs(w.XRsB)
+}
+
+func (w *World) registerRev(n int64) {
+	w.AllRevisions[revName(compName, n)] = n
+	w.AllRevisions[revName(compBName, n)] = n
+}
+
+func (w *World) advanceClock(d time.Duration) {
+	w.SimClock = w.SimClock.Add(d)
+	// Controllers use wall-clock SoakEndsAt / WaveEndsAt. Rewrite persisted
+	// deadlines into the past so the next Reconcile observes elapsed soak
+	// without sleeping (simulated clock).
+	for _, cr := range []*rolloutsv1alpha1.CompositionRollout{w.Primary, w.Secondary} {
+		if cr == nil {
+			continue
+		}
+		for i := range cr.Status.Rollouts {
+			st := &cr.Status.Rollouts[i]
+			if st.SoakEndsAt != nil {
+				past := metav1.NewTime(time.Now().Add(-time.Second))
+				st.SoakEndsAt = &past
+			}
+			if st.Wave.WaveEndsAt != nil {
+				past := metav1.NewTime(time.Now().Add(-time.Second))
+				st.Wave.WaveEndsAt = &past
+			}
+		}
+	}
+}
+
+func (w *World) latestName(composition string) string {
+	return revName(composition, w.LatestRevNum)
+}
+
+func (w *World) xrObjects(stale bool) []runtime.Object {
+	xrs := w.XRs
+	xrsB := w.XRsB
+	if stale {
+		xrs = w.StaleXRs
+		xrsB = w.StaleXRsB
+	}
+	out := make([]runtime.Object, 0, len(xrs)+len(xrsB)+4+len(w.AllRevisions))
+	out = append(out,
+		compositionObj(compName, xrKind),
+		compositionObj(compBName, xrKindB),
+	)
+	for name, num := range w.AllRevisions {
+		composition := compName
+		if strings.HasPrefix(name, compBName+"-") {
+			composition = compBName
+		}
+		out = append(out, revisionObj(name, num, composition))
+	}
+	for _, xr := range xrs {
+		out = append(out, w.xrUnstructured(xr, xrKind))
+	}
+	for _, xr := range xrsB {
+		out = append(out, w.xrUnstructured(xr, xrKindB))
 	}
 	return out
 }
 
-func (w *World) xrUnstructured(xr XRState) *unstructured.Unstructured {
+func compositionObj(name, kind string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": compositionGVR.GroupVersion().String(),
+		"kind":       "Composition",
+		"metadata":   map[string]any{"name": name},
+		"spec": map[string]any{
+			"compositeTypeRef": map[string]any{"apiVersion": xrAPIVersion, "kind": kind},
+		},
+	}}
+}
+
+func revisionObj(name string, num int64, composition string) *unstructured.Unstructured {
+	return &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": compositionRevisionGVR.GroupVersion().String(),
+		"kind":       "CompositionRevision",
+		"metadata": map[string]any{
+			"name":   name,
+			"labels": map[string]any{xp.CompositionNameLabel: composition},
+		},
+		"spec": map[string]any{"revision": num},
+	}}
+}
+
+func (w *World) xrUnstructured(xr XRState, kind string) *unstructured.Unstructured {
 	u := &unstructured.Unstructured{}
 	u.SetAPIVersion(xrAPIVersion)
-	u.SetKind(xrKind)
+	u.SetKind(kind)
 	u.SetNamespace(xrNamespace)
 	u.SetName(xr.Name)
 	u.SetUID(xr.UID)
-	_ = unstructured.SetNestedField(u.Object, compName, "spec", "crossplane", "compositionRef", "name")
+	comp := compName
+	if kind == xrKindB {
+		comp = compBName
+	}
+	_ = unstructured.SetNestedField(u.Object, comp, "spec", "crossplane", "compositionRef", "name")
 	_ = unstructured.SetNestedField(u.Object, "Manual", "spec", "crossplane", "compositionUpdatePolicy")
 	xp.SetCompositionRevisionRef(u, xr.Revision)
 	ready := "False"
@@ -186,24 +291,37 @@ func (w *World) applyXRRevision(namespace, name, revision string) {
 			return
 		}
 	}
+	for i := range w.XRsB {
+		if w.XRsB[i].Name == name && (namespace == "" || namespace == xrNamespace) {
+			w.XRsB[i].Revision = revision
+			return
+		}
+	}
 }
 
 func (w *World) addRevision() {
 	w.LatestRevNum++
-	w.LatestRevName = fmt.Sprintf("rev-%d", w.LatestRevNum)
-	w.AllRevisions[w.LatestRevName] = w.LatestRevNum
+	w.registerRev(w.LatestRevNum)
 }
 
-func (w *World) primaryState() *rolloutsv1alpha1.CompositionRolloutState {
-	if w.Primary == nil {
+func (w *World) stateOf(cr *rolloutsv1alpha1.CompositionRollout, composition string) *rolloutsv1alpha1.CompositionRolloutState {
+	if cr == nil {
 		return nil
 	}
-	for i := range w.Primary.Status.Rollouts {
-		if w.Primary.Status.Rollouts[i].Composition == compName {
-			return &w.Primary.Status.Rollouts[i]
+	for i := range cr.Status.Rollouts {
+		if cr.Status.Rollouts[i].Composition == composition {
+			return &cr.Status.Rollouts[i]
 		}
 	}
 	return nil
+}
+
+func (w *World) primaryState() *rolloutsv1alpha1.CompositionRolloutState {
+	return w.stateOf(w.Primary, compName)
+}
+
+func (w *World) secondaryState() *rolloutsv1alpha1.CompositionRolloutState {
+	return w.stateOf(w.Secondary, compBName)
 }
 
 func (w *World) ensureOverlapClaim() {
@@ -218,7 +336,7 @@ func (w *World) ensureOverlapClaim() {
 			AutoStart:    &auto,
 			Ordering:     rolloutsv1alpha1.FleetOrderingFlat,
 			Canary:       rolloutsv1alpha1.CanarySpec{Strategy: rolloutsv1alpha1.CanaryStrategyCount, Count: int32Ptr(1)},
-			Soak:         rolloutsv1alpha1.SoakSpec{Duration: metav1.Duration{Duration: 0}},
+			Soak:         rolloutsv1alpha1.SoakSpec{Duration: metav1.Duration{Duration: w.SoakDuration}},
 			Promotion:    rolloutsv1alpha1.PromotionSpec{DefaultPolicy: rolloutsv1alpha1.PromotionManualApproval},
 			Waves:        rolloutsv1alpha1.WaveSpec{BatchSize: intstr.FromInt32(1)},
 		},
@@ -229,13 +347,13 @@ func (w *World) clearOverlapClaim() {
 	w.Overlap = nil
 }
 
-func (w *World) appendTrigger(action rolloutsv1alpha1.TriggerAction, revision string) {
-	w.Primary.Spec.Triggers = append(w.Primary.Spec.Triggers, rolloutsv1alpha1.RolloutTrigger{
-		Composition: compName,
+func (w *World) appendTrigger(cr *rolloutsv1alpha1.CompositionRollout, composition string, action rolloutsv1alpha1.TriggerAction, revision string) {
+	cr.Spec.Triggers = append(cr.Spec.Triggers, rolloutsv1alpha1.RolloutTrigger{
+		Composition: composition,
 		Action:      action,
 		Revision:    revision,
 	})
-	w.Primary.Generation++
+	cr.Generation++
 }
 
 func int32Ptr(v int32) *int32 { return &v }

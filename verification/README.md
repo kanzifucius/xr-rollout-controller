@@ -70,7 +70,7 @@ These use `testing/quick` (stdlib) on `Transition`, `SelectCanaries`, and `Compu
 
 ## Deterministic simulation (DST)
 
-`internal/sim` runs the **real** `CompositionRolloutReconciler.Reconcile` against an in-memory client / dynamic fake with a seeded RNG for environment events and fault injection. On failure it prints the seed and a minimal event trace; replay with:
+`internal/sim` runs the **real** `CompositionRolloutReconciler.Reconcile` against an in-memory client / dynamic fake with a seeded RNG for environment events and fault injection. Two `CompositionRollout` objects (different compositions) are interleaved each step. On failure it prints the seed and a minimal event trace; replay with:
 
 ```bash
 make sim SEEDS=7
@@ -85,11 +85,20 @@ SIM_SEEDS=7 go test ./internal/sim/ -run TestDSTQuickSweep -count=1 -v
 | `InvPromotionGate` | `InvPromotionGate` |
 | `InvNoConcurrentActiveOwnership` | `InvNoConcurrentActiveOwnership` |
 | `InvRevisionsNeverDecrease` | `RevisionMono` / `InvAbortDoesNotRevert` |
-| step-budget quiet terminal | `LivenessFleetCaughtUpOrAborted` |
+| step-budget quiet terminal | `LivenessFleetCaughtUpOrAborted` / `TerminalToIdle` |
 
-Faults simulated: XR patch failures, status update conflicts (retried in-step like a requeue), missed/duplicated reconciles, crash/restart (fresh client stack), newer CompositionRevision, suspend, overlap claim, canary health flips, Approve/Resume/Abort triggers.
+Faults / environment simulated:
 
-CI: `.github/workflows/sim.yml` (`make sim SEED_COUNT=15`). Longer local runs: `make sim SEED_COUNT=200`.
+- XR patch failures and status-update conflicts (conflict retried in-step like a requeue)
+- Stale XR list reads (lagged fleet snapshot served to the dynamic client)
+- Missed or duplicated reconciles (watch loss / redelivery)
+- Controller crash/restart between steps (fresh client stack; resume from persisted status only)
+- Simulated clock advance past soak / wave deadlines (rewrites persisted `SoakEndsAt` / `WaveEndsAt`)
+- Newer CompositionRevision mid-rollout, health Ready/Synced flips, heal-all
+- `spec.suspend` / Resume, overlap claim on the primary composition, Approve / Abort
+- Interleaved reconcile of a second rollout on a different composition
+
+CI: `.github/workflows/sim.yml` (`make sim SEED_COUNT=15`, typically under a minute). Longer local runs: `make sim SEED_COUNT=200`.
 
 ## Mapping notes for reviewers
 

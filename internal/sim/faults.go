@@ -30,12 +30,14 @@ import (
 type FaultConfig struct {
 	PatchFailProb  float64 // XR Apply/Patch failures
 	StatusConflict float64 // CompositionRollout status update conflicts
+	StaleListProb  float64 // serve lagged XR list (stale cache read)
 }
 
 func defaultFaults() FaultConfig {
 	return FaultConfig{
 		PatchFailProb:  0.08,
 		StatusConflict: 0.05,
+		StaleListProb:  0.12,
 	}
 }
 
