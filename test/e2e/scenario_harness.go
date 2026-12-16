@@ -718,10 +718,24 @@ func mustXR(ns, name string) []byte {
 
 func mustGet(args ...string) string {
 	cmd := append([]string{"get"}, args...)
-	if !strings.Contains(strings.Join(args, " "), "-o") {
+	if !hasKubectlOutputFlag(args) {
 		cmd = append(cmd, "-o", "json")
 	}
 	return kubectl(cmd...)
+}
+
+// hasKubectlOutputFlag reports a real -o/--output flag. Substring checks are
+// unsafe: scenario names like "flat-ordering" contain "-o".
+func hasKubectlOutputFlag(args []string) bool {
+	for _, arg := range args {
+		switch {
+		case arg == "-o", arg == "--output":
+			return true
+		case strings.HasPrefix(arg, "-o="), strings.HasPrefix(arg, "--output="):
+			return true
+		}
+	}
+	return false
 }
 
 func revisionRef(raw []byte) string {
