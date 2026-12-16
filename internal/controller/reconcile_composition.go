@@ -67,6 +67,12 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		r.pauseOnOperationalError(cc, cr, target, state, err)
 		return res
 	}
+	// An empty list is conclusive evidence that an in-flight target is
+	// gone. Still process revision-bound triggers, in particular Abort.
+	if latest.name == "" && state.TargetRevision.Name == "" {
+		r.pauseOnOperationalError(cc, cr, target, state, fmt.Errorf("no composition revisions for %q", target.Name))
+		return res
+	}
 
 	gvk, err := r.compositeTypeGVK(ctx, cc, target.Name)
 	if err != nil {
@@ -127,11 +133,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		return res
 	}
 
-	targetMissing := false
-	if state.TargetRevision.Name != "" && phaseTracksTargetRevision(state.Phase) {
-		_, ok := latest.revisions[state.TargetRevision.Name]
-		targetMissing = !ok
-	}
+	_, targetPresent := latest.revisions[state.TargetRevision.Name]
 
 	in := rollout.Input{
 		Phase:                 state.Phase,
@@ -146,7 +148,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		AbortedRevision:       state.AbortedRevision,
 		PhaseBeforePause:      state.PhaseBeforePause,
 		Trigger:               trigger,
-		TargetRevisionMissing: targetMissing,
+		TargetRevisionMissing: !targetPresent,
 	}
 
 	in.CanaryAllPatched, in.CanaryFailed = r.evaluateCanaryPatchState(ctx, cr, target, state, managed, activeRev)

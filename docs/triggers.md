@@ -23,6 +23,8 @@ Cross-cluster `Approve` and `Skip` are triggers on the `PromotionPipeline`, not 
 
 A trigger that does not match the phase or revision is acknowledged with outcome `Stale` and does not change the phase. `autoStart` will not immediately start a rollout for a revision that was aborted. A later `Start` can run that revision again from `Canarying`.
 
+If the target CompositionRevision disappears, the controller pauses with `TargetRevisionGone` before writing any more revision refs. An `Approve` or `Resume` that would continue that rollout is acknowledged as `Stale`. A matching `Abort` still works in `AwaitingApproval` or `Paused`.
+
 Abort does not revert XRs. Canaries already on the new revision stay there. The rest stay on the old one until a later rollout moves them.
 
 ```yaml
