@@ -719,6 +719,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#upgrading-the-crd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading the CRD
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#prometheus-metrics" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1354,6 +1365,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#upgrading-the-crd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Upgrading the CRD
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#prometheus-metrics" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1516,7 +1538,11 @@
 </code></pre></div>
 <p>Approve and Resume triggers are rejected unless the caller is in the group <code>xp.kanzifucius.io:release-managers</code>. Set <code>admissionPolicy.enabled=false</code> to skip that policy.</p>
 <p>XR access is aggregated from ClusterRoles labelled <code>xp.kanzifucius.io/aggregate-to-rollout-controller=true</code>. The chart binds that aggregate ClusterRole to the controller ServiceAccount. <code>aggregationRule</code> is a top-level field on the ClusterRole.</p>
-<p>Helm installs CRDs from <code>crds/</code> on the first install and does not upgrade them. After a chart upgrade, apply the <code>compositionrollouts.crd.yaml</code> asset from the GitHub Release.</p>
+<h2 id="upgrading-the-crd">Upgrading the CRD<a class="headerlink" href="#upgrading-the-crd" title="Permanent link">&para;</a></h2>
+<p>Helm installs CRDs from <code>crds/</code> on the first install and does not upgrade them. <strong>Before upgrading the controller</strong>, download <code>compositionrollouts.crd.yaml</code> from the matching GitHub Release and apply it on each cluster that stores <code>CompositionRollout</code> objects:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>kubectl<span class="w"> </span>apply<span class="w"> </span>--server-side<span class="w"> </span>-f<span class="w"> </span>compositionrollouts.crd.yaml
+</code></pre></div>
+<p>The new schema retains <code>status.retiredTriggers</code>. An older schema can discard this field when a composition leaves the governed set, so previously acknowledged triggers could run again if that composition returns.</p>
 <h2 id="prometheus-metrics">Prometheus metrics<a class="headerlink" href="#prometheus-metrics" title="Permanent link">&para;</a></h2>
 <p>By default, rollout gauges report each composition separately. <code>xr_rollout_phase</code> is <code>1</code> for its current phase and <code>0</code> for the others. No metric identifies individual XRs.</p>
 <p>Set <code>metricsAggregateOnly=true</code> (<code>--metrics-aggregate-only</code>) to combine all rollouts and compositions in each cluster. The labels become <code>rollout="_all"</code> and <code>composition="_all"</code>. In hub mode the rollout label keeps the logical cluster prefix, for example <code>rollout="acc/_all"</code>.</p>
@@ -1533,8 +1559,8 @@
 <h2 id="release-manifests">Release manifests<a class="headerlink" href="#release-manifests" title="Permanent link">&para;</a></h2>
 <p>Each GitHub Release also attaches <code>install.yaml</code> and <code>compositionrollouts.crd.yaml</code>. <code>install.yaml</code> includes the CRDs, RBAC, and the controller Deployment pinned to the release image. It does not set <code>--environment</code> (the binary default is <code>dev</code>) and it does not include the ValidatingAdmissionPolicy. Use the Helm chart when you need the environment flag and the policy.</p>
 <p><code>install.yaml</code> is built from <code>config/</code>. Prefer the Helm chart when you need <code>--environment</code> or the ValidatingAdmissionPolicy.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a>gh<span class="w"> </span>release<span class="w"> </span>download<span class="w"> </span>v1.2.3<span class="w"> </span>--repo<span class="w"> </span>kanzifucius/xr-rollout-controller<span class="w"> </span>--pattern<span class="w"> </span>install.yaml
-<a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>kubectl<span class="w"> </span>apply<span class="w"> </span>-f<span class="w"> </span>install.yaml
+<div class="highlight"><pre><span></span><code><a id="__codelineno-4-1" name="__codelineno-4-1" href="#__codelineno-4-1"></a>gh<span class="w"> </span>release<span class="w"> </span>download<span class="w"> </span>v1.2.3<span class="w"> </span>--repo<span class="w"> </span>kanzifucius/xr-rollout-controller<span class="w"> </span>--pattern<span class="w"> </span>install.yaml
+<a id="__codelineno-4-2" name="__codelineno-4-2" href="#__codelineno-4-2"></a>kubectl<span class="w"> </span>apply<span class="w"> </span>-f<span class="w"> </span>install.yaml
 </code></pre></div>
 <p>Cutting a tag publishes the image, the chart, the GitHub Release, and a docs version together. See <a href="../releases/">Releases</a>.</p>
 

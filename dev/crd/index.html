@@ -1658,7 +1658,8 @@
 </code></pre></div>
 <p>The repository sample is <a href="https://github.com/kanzifucius/xr-rollout-controller/blob/main/config/samples/rollouts_v1alpha1_compositionrollout.yaml"><code>config/samples/rollouts_v1alpha1_compositionrollout.yaml</code></a>.</p>
 <h2 id="status">Status<a class="headerlink" href="#status" title="Permanent link">&para;</a></h2>
-<p>Top-level conditions aggregate every composition: <code>Progressing</code>, <code>AwaitingApproval</code>, <code>Paused</code>, and <code>Succeeded</code>.</p>
+<p>Top-level conditions aggregate the currently governed compositions: <code>Progressing</code>, <code>AwaitingApproval</code>, <code>Paused</code>, and <code>Succeeded</code>.</p>
+<p>When a successful discovery or spec change removes a composition, the controller drops its rollout and notification misses, even if no targets remain. A failed discovery keeps the previous set. Only consumed triggers survive withdrawal, under <code>status.retiredTriggers[composition]</code>. If that composition returns, the controller moves its acknowledgements back into the new rollout without replaying the actions or sending duplicate <code>Trigger</code> notifications. <a href="../install/#upgrading-the-crd">Upgrade the CRD</a> before upgrading the controller.</p>
 <p><code>status.rollouts[]</code> is one entry per composition:</p>
 <table>
 <thead>
