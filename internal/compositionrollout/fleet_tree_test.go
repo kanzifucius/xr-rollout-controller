@@ -37,7 +37,7 @@ func TestObserveFleetOwnerTreeSelectsRoots(t *testing.T) {
 		UID: types.UID("uid-root"),
 	}})
 	managed := []unstructured.Unstructured{root, child}
-	rf := forestFromManaged(managed, "comp-a")
+	rf := forestFromManaged(managed)
 
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhaseCanarying,
@@ -67,7 +67,7 @@ func TestObserveFleetOwnerTreePendingRoots(t *testing.T) {
 	a := treeManualXR("a", "uid-a", nil)
 	b := treeManualXR("b", "uid-b", nil)
 	managed := []unstructured.Unstructured{a, b}
-	rf := forestFromManaged(managed, "comp-a")
+	rf := forestFromManaged(managed)
 	state := &rolloutsv1alpha1.CompositionRolloutState{Phase: rolloutsv1alpha1.PhasePromoting}
 	fleet := observeFleetOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
 	if len(fleet.pendingWave) != 2 {
@@ -84,7 +84,7 @@ func TestEvaluateHealthOwnerTreeDryRunCompletesWithoutLiveRefs(t *testing.T) {
 	setTreeReadySynced(&a, readySince)
 	setTreeReadySynced(&b, readySince)
 	managed := []unstructured.Unstructured{a, b}
-	rf := forestFromManaged(managed, "comp-a")
+	rf := forestFromManaged(managed)
 	waveEnd := metav1.NewTime(time.Now().Add(-time.Second))
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhasePromoting,
@@ -132,7 +132,7 @@ func TestEvaluateHealthOwnerTreeDependentOnlyUsesSimulation(t *testing.T) {
 
 	child := treeManualXR("child", "uid-child", nil)
 	managed := []unstructured.Unstructured{child}
-	rf := forestFromManaged(managed, "comp-a")
+	rf := forestFromManaged(managed)
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase:  rolloutsv1alpha1.PhaseCanarying,
 		Canary: rolloutsv1alpha1.CanaryStatus{},
@@ -158,35 +158,14 @@ func TestEvaluateHealthOwnerTreeDependentOnlyUsesSimulation(t *testing.T) {
 	}
 }
 
-func forestFromManaged(managed []unstructured.Unstructured, composition string) rolloutForest {
-	rf := rolloutForest{
-		byKey:                 make(map[string]*unstructured.Unstructured, len(managed)),
-		compByKey:             make(map[string]string, len(managed)),
-		revisionByComposition: map[string]string{composition: "rev-2"},
-	}
-	nodes := make([]rollout.TreeNode, 0, len(managed))
+func forestFromManaged(managed []unstructured.Unstructured) rolloutForest {
+	const composition = "comp-a"
+	compByKey := make(map[string]string, len(managed))
 	for i := range managed {
-		rf.stored = append(rf.stored, managed[i])
-		u := &rf.stored[len(rf.stored)-1]
-		key := rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())
-		rf.byKey[key] = u
-		rf.compByKey[key] = composition
-		var owners []string
-		for _, o := range u.GetOwnerReferences() {
-			owners = append(owners, string(o.UID))
-		}
-		nodes = append(nodes, rollout.TreeNode{
-			Candidate: rollout.Candidate{
-				Namespace: u.GetNamespace(),
-				Name:      u.GetName(),
-				UID:       string(u.GetUID()),
-			},
-			Composition: composition,
-			OwnerUIDs:   owners,
-		})
+		u := &managed[i]
+		compByKey[rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())] = composition
 	}
-	rf.forest = rollout.BuildForest(nodes)
-	return rf
+	return forestFromManagedMulti(managed, compByKey, map[string]string{composition: "rev-2"})
 }
 
 func setTreeReadySynced(u *unstructured.Unstructured, since string) {

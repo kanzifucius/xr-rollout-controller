@@ -300,8 +300,11 @@ func setXROwner(ns, name, ownerName string) {
 	}
 	Expect(json.Unmarshal(raw, &obj)).To(Succeed())
 	Expect(obj.Metadata.UID).NotTo(BeEmpty())
-	body := fmt.Sprintf(`{"metadata":{"ownerReferences":[{"apiVersion":%q,"kind":%q,"name":%q,"uid":%q,"controller":false,"blockOwnerDeletion":false}]}}`,
-		xrGroup+"/"+xrVersion, xrKind, ownerName, obj.Metadata.UID)
+	ownerRef := fmt.Sprintf(
+		`{"apiVersion":%q,"kind":%q,"name":%q,"uid":%q,"controller":false,"blockOwnerDeletion":false}`,
+		xrGroup+"/"+xrVersion, xrKind, ownerName, obj.Metadata.UID,
+	)
+	body := fmt.Sprintf(`{"metadata":{"ownerReferences":[%s]}}`, ownerRef)
 	runOrFail("kubectl", "patch", xrResource, name, "-n", ns, "--type=merge", "-p", body)
 }
 

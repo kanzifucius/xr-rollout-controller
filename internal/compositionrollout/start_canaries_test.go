@@ -35,7 +35,7 @@ func TestStartCanariesOwnerTreeEmptySelectorPauses(t *testing.T) {
 	a := treeManualXR("a", "uid-a", nil)
 	b := treeManualXR("b", "uid-b", nil)
 	managed := []unstructured.Unstructured{a, b}
-	rf := forestFromManaged(managed, "comp-a")
+	rf := forestFromManaged(managed)
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase:          rolloutsv1alpha1.PhaseCanarying,
 		TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "rev-2", Revision: 2},
