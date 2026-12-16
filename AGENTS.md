@@ -31,7 +31,7 @@ go test ./internal/rollout/ -run TestProperty -count=1
 
 `make test` also runs `generate`, `manifests`, `fmt`, and `vet`. Do not commit `cover.out`, `bin/`, or `site/`. Formal model: `verification/` (see `verification/README.md`).
 
-Kind end-to-end is `make test-e2e` and needs a running kind cluster. It is not the required CI job. CI runs `.github/workflows/test.yml` (`make test`), `.github/workflows/lint.yml`, and `.github/workflows/verify.yml` (`make verify`).
+Kind end-to-end is `make test-e2e` and needs a running kind cluster. `.github/workflows/test-e2e.yml` runs it on every PR (informational; not a required merge check). Required CI is `.github/workflows/test.yml` (`make test`), `.github/workflows/lint.yml`, and `.github/workflows/verify.yml` (`make verify`). Scenario coverage lives under `test/e2e/` (`Label("scenarios")`): canary strategies, soak, promotion gates, triggers, dry-run, OwnerTree/Flat ordering, overlap, drift, and suspend.
 
 ## Code map
 

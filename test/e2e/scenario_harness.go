@@ -61,8 +61,9 @@ const (
 )
 
 type xrSpec struct {
-	name   string
-	canary bool
+	name      string
+	canary    bool
+	ownerName string // optional: set ownerReference to this XR in the same namespace after create
 }
 
 type seededFleet struct {
@@ -83,6 +84,8 @@ type rolloutSpec struct {
 	soak          string
 	stabilisation string
 	waveSoak      string
+	batchSize     string
+	ordering      string
 	dev           string
 	prod          string
 	defaultPolicy string
@@ -160,6 +163,12 @@ func seedFleet(scenario string, specs []xrSpec) seededFleet {
 		applyYAML(xrYAML(f, xr))
 		f.xrs = append(f.xrs, xr.name)
 	}
+	for _, xr := range specs {
+		if xr.ownerName == "" {
+			continue
+		}
+		setXROwner(f.ns, xr.name, xr.ownerName)
+	}
 	for _, name := range f.xrs {
 		waitRevisionRef(f.ns, name, f.source)
 		waitReady(f.ns, name)
@@ -228,6 +237,9 @@ spec:
   compositions:
     - name: %s
 `, name, scenarioLabel, f.scenario, f.composition)
+	if spec.ordering != "" {
+		_, _ = fmt.Fprintf(&b, "  ordering: %s\n", spec.ordering)
+	}
 	_, _ = fmt.Fprintf(&b, "  canary:\n    strategy: %s\n", spec.strategy)
 	switch spec.strategy {
 	case string(rolloutsv1alpha1.CanaryStrategyCount):
@@ -265,13 +277,32 @@ spec:
 			_, _ = fmt.Fprintf(&b, "      prod: %s\n", spec.prod)
 		}
 	}
+	batch := "100%"
+	if spec.batchSize != "" {
+		batch = spec.batchSize
+	}
 	_, _ = fmt.Fprintf(&b, `  waves:
-    batchSize: "100%%"
+    batchSize: %q
     maxConcurrentUpdates: 10
     waveSoak: %s
     maxUnhealthy: 0
-`, spec.waveSoak)
+`, batch, spec.waveSoak)
 	return b.String()
+}
+
+func setXROwner(ns, name, ownerName string) {
+	raw := mustXR(ns, ownerName)
+	var obj struct {
+		Metadata struct {
+			UID  string `json:"uid"`
+			Name string `json:"name"`
+		} `json:"metadata"`
+	}
+	Expect(json.Unmarshal(raw, &obj)).To(Succeed())
+	Expect(obj.Metadata.UID).NotTo(BeEmpty())
+	body := fmt.Sprintf(`{"metadata":{"ownerReferences":[{"apiVersion":%q,"kind":%q,"name":%q,"uid":%q,"controller":false,"blockOwnerDeletion":false}]}}`,
+		xrGroup+"/"+xrVersion, xrKind, ownerName, obj.Metadata.UID)
+	runOrFail("kubectl", "patch", xrResource, name, "-n", ns, "--type=merge", "-p", body)
 }
 
 func waitRevision(composition string, number int64) string {

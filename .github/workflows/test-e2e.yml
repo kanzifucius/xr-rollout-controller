@@ -4,6 +4,10 @@ on:
   push:
   pull_request:
 
+concurrency:
+  group: e2e-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test-e2e:
     name: Run on Ubuntu
@@ -17,17 +21,20 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Install the latest version of kind
+      - name: Install kind
+        # Pin kind so CI does not float onto an unreleased Kindest node tag.
+        env:
+          KIND_VERSION: v0.27.0
         run: |
-          curl -Lo ./kind https://kind.sigs.k8s.io/dl/latest/kind-linux-amd64
+          set -euo pipefail
+          curl -fsSL -o ./kind "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64"
           chmod +x ./kind
           sudo mv ./kind /usr/local/bin/kind
-
-      - name: Verify kind installation
-        run: kind version
+          kind version
 
       - name: Create kind cluster
-        run: kind create cluster
+        # Digest from kind v0.27.0 release notes (default node image).
+        run: kind create cluster --image kindest/node:v1.32.2@sha256:f226345927d7e348497136874b6d207e0b32cc52154ad8323129352923a3142f
 
       - name: Running Test e2e
         run: |

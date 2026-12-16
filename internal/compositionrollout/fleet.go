@@ -38,6 +38,9 @@ type fleetSnapshot struct {
 	canaryItems   []rollout.HealthItem
 	patchedCanary int
 	waveItems     []rollout.HealthItem
+	// progressUpdated counts managed XRs that are on the target live or via
+	// dry-run simulation. Status UpdatedXRs stays live-only.
+	progressUpdated int
 	// ownerTree is true only when observation used the OwnerTree path.
 	ownerTree bool
 }
@@ -154,7 +157,11 @@ func observeFleetOwnerTree(
 		if live {
 			state.UpdatedXRs++
 		}
-		updatedKeys[key] = live || simulated[key]
+		progress := live || simulated[key]
+		updatedKeys[key] = progress
+		if progress {
+			f.progressUpdated++
+		}
 	}
 
 	canaryRoots := resolveCanaryRoots(state.Canary.Selected, f.byKey, rf)
@@ -319,8 +326,9 @@ func (f fleetSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1
 			in.CanaryFailed = in.CanaryFailed || now.Sub(state.StartedAt.Time) > timeout
 		}
 	} else if f.ownerTree && len(f.managed) > 0 {
-		// Dependent-only: parents drive patches; enter soak once the fleet is current.
-		in.CanaryAllPatched = int(state.UpdatedXRs) == len(f.managed)
+		// Dependent-only: parents drive patches; enter soak once the fleet is
+		// current (live or simulated under dry-run).
+		in.CanaryAllPatched = f.progressUpdated == len(f.managed)
 	}
 	if end := state.SoakEndsAt; state.Phase == rolloutsv1alpha1.PhaseSoaking && end != nil {
 		if len(f.canaryItems) == 0 {
@@ -344,8 +352,9 @@ func (f fleetSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1
 	allUpdated := len(f.waveItems) > 0 && len(f.waveItems) == len(f.managed)
 	if f.ownerTree {
 		// Roots drive waveItems; completion is "no pending roots" and every
-		// managed XR of this composition is on the target (live count).
-		allUpdated = len(f.pendingWave) == 0 && int(state.UpdatedXRs) == len(f.managed)
+		// managed XR of this composition is on the target for progress
+		// (live or dry-run simulation). status.UpdatedXRs stays live-only.
+		allUpdated = len(f.pendingWave) == 0 && f.progressUpdated == len(f.managed)
 		if len(f.managed) == 0 {
 			allUpdated = true
 		}
