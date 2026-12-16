@@ -40,6 +40,12 @@ A spoke `CompositionRollout` with `spec.dryRun: true` does not receive `Start`. 
 
 On each spoke, bind the kubeconfig user to the ClusterRole in `config/rbac/promoter_remote_role.yaml` (also at `charts/xr-rollout-controller/files/promoter-remote-rbac.yaml`). The role name is `xr-rollout-promoter`. It can read rollout status and patch `spec.triggers`. It cannot write status, and it cannot touch XRs. The XR aggregate role stays on the spoke controller's ServiceAccount.
 
+## Remote discovery failures
+
+If the promoter cannot get a client or list all `CompositionRollout` objects on a spoke, the pipeline's `Blocked` condition names the affected clusters with reason `ReadFailed`. Known hops into and out of those clusters show `Wait` with the same reason. For example, if discovery fails on `test`, `dev` → `test` and `test` → `acc` wait. `acc` → `prod` can still progress if `acc` has completed the revision and the hop meets its own rules.
+
+The promoter retries discovery automatically. A `Skip` cannot override a read failure. The promoter never uses a partial list or previous hop status to calculate `minCompletedPercent`. A cluster that has not engaged still follows the separate `ClusterNotEngaged` rules.
+
 ## Optional hop rules
 
 Leave these fields unset and the promoter writes `Start` as soon as the previous cluster has completed that revision. `dev` and `test` stay on that default. `acc` and `prod` can opt in. None of these fields patch an XR, write `compositionUpdatePolicy`, or delete a trigger.
