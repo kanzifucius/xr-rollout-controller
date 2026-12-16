@@ -40,6 +40,7 @@ Implementation phases: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)
 make generate manifests
 make test   # unit tests (envtest skipped if binaries absent)
 make verify # TLA+ / TLC formal checks (needs Java 17+)
+make sim SEED_COUNT=15  # deterministic simulation (DST)
 make docker-build IMG=xr-rollout-controller:dev
 make deploy IMG=xr-rollout-controller:dev
 ```
@@ -155,12 +156,13 @@ charts/                        Helm chart
 config/                        CRD, RBAC, samples, admission policy
 docs/                          published site (MkDocs) plus design notes
 verification/                  TLA+ model of the rollout state machine (TLC)
+internal/sim/                  deterministic simulation (DST) of Reconcile
 AGENTS.md                      guidelines for coding agents
 ```
 
 Package roles and dependency direction: [docs/code-map.md](docs/code-map.md).
 
-Formal verification of the rollout lifecycle (invariants, liveness, `make verify`): [verification/README.md](verification/README.md).
+Formal verification of the rollout lifecycle (invariants, liveness, `make verify`) and DST (`make sim`): [verification/README.md](verification/README.md).
 
 ## Support and contributing
 

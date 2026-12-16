@@ -68,6 +68,29 @@ go test ./internal/rollout/ -run TestProperty -count=1
 
 These use `testing/quick` (stdlib) on `Transition`, `SelectCanaries`, and `ComputeBatchSize` — the same promotion-after-soak, canary/wave bounds, abort side effects, and terminal→Idle rules as the TLA+ invariants.
 
+## Deterministic simulation (DST)
+
+`internal/sim` runs the **real** `CompositionRolloutReconciler.Reconcile` against an in-memory client / dynamic fake with a seeded RNG for environment events and fault injection. On failure it prints the seed and a minimal event trace; replay with:
+
+```bash
+make sim SEEDS=7
+# or
+SIM_SEEDS=7 go test ./internal/sim/ -run TestDSTQuickSweep -count=1 -v
+```
+
+| DST check | TLA+ counterpart |
+|-----------|------------------|
+| `InvValidPhase` | `InvValidPhase` |
+| `InvCanaryBound` | `InvCanaryBound` / wave spot-check |
+| `InvPromotionGate` | `InvPromotionGate` |
+| `InvNoConcurrentActiveOwnership` | `InvNoConcurrentActiveOwnership` |
+| `InvRevisionsNeverDecrease` | `RevisionMono` / `InvAbortDoesNotRevert` |
+| step-budget quiet terminal | `LivenessFleetCaughtUpOrAborted` |
+
+Faults simulated: XR patch failures, status update conflicts (retried in-step like a requeue), missed/duplicated reconciles, crash/restart (fresh client stack), newer CompositionRevision, suspend, overlap claim, canary health flips, Approve/Resume/Abort triggers.
+
+CI: `.github/workflows/sim.yml` (`make sim SEED_COUNT=15`). Longer local runs: `make sim SEED_COUNT=200`.
+
 ## Mapping notes for reviewers
 
 - **No rollback invariant:** a “rollback restores previous revision” property would be **false** for this controller by design. We check `InvAbortDoesNotRevert` / `RevisionMono` instead.
