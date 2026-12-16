@@ -2,6 +2,7 @@
 
 [![Tests](https://github.com/kanzifucius/xr-rollout-controller/actions/workflows/test.yml/badge.svg)](https://github.com/kanzifucius/xr-rollout-controller/actions/workflows/test.yml)
 [![Lint](https://github.com/kanzifucius/xr-rollout-controller/actions/workflows/lint.yml/badge.svg)](https://github.com/kanzifucius/xr-rollout-controller/actions/workflows/lint.yml)
+[![Verify](https://github.com/kanzifucius/xr-rollout-controller/actions/workflows/verify.yml/badge.svg)](https://github.com/kanzifucius/xr-rollout-controller/actions/workflows/verify.yml)
 [![Docs](https://img.shields.io/badge/docs-GitHub%20Pages-blue)](https://kanzifucius.github.io/xr-rollout-controller/)
 [![GitHub release](https://img.shields.io/github/v/release/kanzifucius/xr-rollout-controller?sort=semver)](https://github.com/kanzifucius/xr-rollout-controller/releases)
 [![Go version](https://img.shields.io/github/go-mod/go-version/kanzifucius/xr-rollout-controller)](https://github.com/kanzifucius/xr-rollout-controller/blob/main/go.mod)
@@ -38,6 +39,7 @@ Implementation phases: [docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)
 # requires Go 1.23+
 make generate manifests
 make test   # unit tests (envtest skipped if binaries absent)
+make verify # TLA+ / TLC formal checks (needs Java 17+)
 make docker-build IMG=xr-rollout-controller:dev
 make deploy IMG=xr-rollout-controller:dev
 ```
@@ -152,14 +154,17 @@ internal/metrics/              Prometheus metrics
 charts/                        Helm chart
 config/                        CRD, RBAC, samples, admission policy
 docs/                          published site (MkDocs) plus design notes
+verification/                  TLA+ model of the rollout state machine (TLC)
 AGENTS.md                      guidelines for coding agents
 ```
 
 Package roles and dependency direction: [docs/code-map.md](docs/code-map.md).
 
+Formal verification of the rollout lifecycle (invariants, liveness, `make verify`): [verification/README.md](verification/README.md).
+
 ## Support and contributing
 
-- [Contributing](CONTRIBUTING.md) — build, test (`make test`), lint, run, and pull requests.
+- [Contributing](CONTRIBUTING.md) — build, test (`make test`), lint, verify (`make verify`), run, and pull requests.
 - [Code of conduct](CODE_OF_CONDUCT.md)
 - [Security](SECURITY.md) — report a vulnerability privately.
 - [Bug and feature issues](https://github.com/kanzifucius/xr-rollout-controller/issues/new/choose)

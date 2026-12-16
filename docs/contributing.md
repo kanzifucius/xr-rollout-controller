@@ -10,10 +10,11 @@ Build, test, lint, run, and opening a pull request are in [CONTRIBUTING.md](http
 
 ```bash
 make test
+make verify   # TLA+ / TLC (needs Java 17+)
 make docker-build IMG=xr-rollout-controller:dev
 ```
 
-`make test` runs unit tests. The envtest suite skips cleanly when the Kubebuilder binaries are absent.
+`make test` runs unit tests. The envtest suite skips cleanly when the Kubebuilder binaries are absent. `make verify` downloads a pinned `tla2tools.jar` and runs the CompositionRollout TLC models; see [Formal verification](verification.md).
 
 ## Documentation site
 

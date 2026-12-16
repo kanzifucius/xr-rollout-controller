@@ -98,6 +98,38 @@ test-e2e-scenarios: ## Run the preventative scenario e2e specs on an existing Ki
 lint: golangci-lint ## Run golangci-lint linter
 	$(GOLANGCI_LINT) run
 
+##@ Verification
+
+# Pin tla2tools from https://github.com/tlaplus/tlaplus/releases (Clarke / v1.8.0).
+TLA2TOOLS_VERSION ?= 1.8.0
+TLA2TOOLS_JAR ?= $(LOCALBIN)/tla2tools-$(TLA2TOOLS_VERSION).jar
+TLA2TOOLS_URL ?= https://github.com/tlaplus/tlaplus/releases/download/v$(TLA2TOOLS_VERSION)/tla2tools.jar
+TLA2TOOLS_SHA256 ?= b6cd3c359d6b9f5ee8af6699fb8e0e87606cbbff644954fbe79fd8f4b68da6f7
+TLC ?= java -XX:+UseParallelGC -cp $(TLA2TOOLS_JAR) tlc2.TLC
+
+.PHONY: tla2tools
+tla2tools: $(LOCALBIN) ## Download pinned tla2tools.jar for TLC.
+	@mkdir -p "$(LOCALBIN)"
+	@if [ ! -f "$(TLA2TOOLS_JAR)" ]; then \
+		echo "Downloading tla2tools.jar v$(TLA2TOOLS_VERSION)..."; \
+		curl -fsSL -o "$(TLA2TOOLS_JAR).tmp" "$(TLA2TOOLS_URL)"; \
+		echo "$(TLA2TOOLS_SHA256)  $(TLA2TOOLS_JAR).tmp" | sha256sum -c -; \
+		mv "$(TLA2TOOLS_JAR).tmp" "$(TLA2TOOLS_JAR)"; \
+	else \
+		echo "Using $(TLA2TOOLS_JAR)"; \
+	fi
+
+.PHONY: verify-safety
+verify-safety: tla2tools ## TLC safety model (verification/CompositionRollout.cfg).
+	cd verification && $(TLC) -config CompositionRollout.cfg -workers auto -cleanup CompositionRollout.tla
+
+.PHONY: verify-progress
+verify-progress: tla2tools ## TLC progress/liveness model (CompositionRolloutProgress.cfg).
+	cd verification && $(TLC) -config CompositionRolloutProgress.cfg -workers auto -cleanup CompositionRollout.tla
+
+.PHONY: verify
+verify: verify-safety verify-progress ## Run TLC safety and progress checks.
+
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 	$(GOLANGCI_LINT) run --fix

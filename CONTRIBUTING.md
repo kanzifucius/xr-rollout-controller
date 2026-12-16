@@ -35,9 +35,18 @@ One package:
 
 ```bash
 go test ./internal/rollout/ -count=1
+go test ./internal/rollout/ -run TestProperty -count=1
 ```
 
 `make test-e2e` needs a running kind cluster. It is not the required CI job.
+
+## Formal verification
+
+```bash
+make verify
+```
+
+`make verify` downloads a pinned `tla2tools.jar` (checksummed) and runs TLC against `verification/CompositionRollout.tla`. Needs Java 17+. Details: [verification/README.md](verification/README.md). CI: `.github/workflows/verify.yml`.
 
 ## Lint
 

@@ -21,15 +21,17 @@ make generate manifests   # controller-gen (deepcopy, CRDs, RBAC)
 make sync-chart-crds      # copy config/crd/bases into the Helm chart
 make test                 # unit tests; envtest skips when Kubebuilder assets are absent
 make lint                 # golangci-lint (version pinned in the Makefile)
+make verify               # TLC safety + progress (Java 17+; downloads pinned tla2tools.jar)
 make docker-build IMG=xr-rollout-controller:dev
 
 # One package or one test
 go test ./internal/rollout/ -run TestTransitionSoakPassedPolicies -count=1
+go test ./internal/rollout/ -run TestProperty -count=1
 ```
 
-`make test` also runs `generate`, `manifests`, `fmt`, and `vet`. Do not commit `cover.out`, `bin/`, or `site/`.
+`make test` also runs `generate`, `manifests`, `fmt`, and `vet`. Do not commit `cover.out`, `bin/`, or `site/`. Formal model: `verification/` (see `verification/README.md`).
 
-Kind end-to-end is `make test-e2e` and needs a running kind cluster. It is not the required CI job. CI runs `.github/workflows/test.yml` (`make test`) and `.github/workflows/lint.yml`.
+Kind end-to-end is `make test-e2e` and needs a running kind cluster. It is not the required CI job. CI runs `.github/workflows/test.yml` (`make test`), `.github/workflows/lint.yml`, and `.github/workflows/verify.yml` (`make verify`).
 
 ## Code map
 
@@ -51,9 +53,10 @@ internal/triggerssa/        # shared SSA for trigger map entries
 internal/cli/               # CLI library for cmd/xr-rollout
 charts/xr-rollout-controller/  # Helm chart, including CRDs and the admission policy
 config/                     # kubebuilder CRD, RBAC, samples, kustomize installer
+verification/               # TLA+ CompositionRollout model + TLC configs
 ```
 
-Phase changes belong in `internal/rollout` (`Transition` and the trigger helpers). The CompositionRollout reconciler applies that decision: list the fleet from the cache, patch, write status. Hop gates belong in `internal/promotion/hop`; the promoter reconciler only walks clusters and writes `Start`. Keep both pure packages free of Kubernetes clients so table tests stay there.
+Phase changes belong in `internal/rollout` (`Transition` and the trigger helpers). The CompositionRollout reconciler applies that decision: list the fleet from the cache, patch, write status. Hop gates belong in `internal/promotion/hop`; the promoter reconciler only walks clusters and writes `Start`. Keep both pure packages free of Kubernetes clients so table tests stay there. When changing `Transition` phases or promotion gates, update `verification/CompositionRollout.tla` (and property tests under `internal/rollout/properties_test.go`) so TLC and `make verify` stay aligned.
 
 Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, `CanaryStrategy`, `FleetOrdering`, `NotificationStage`, and `NotificationAuthType` exhaustively (same for the promoter's `PromotionApproval` and `PromotionTriggerAction`). List every known constant before `default`; use `impossible*` helpers (`never` return) for unknown API values. The `exhaustive` golangci-lint rule (`default-signifies-exhaustive: false`) fails the lint job when a new constant is omitted.
 
