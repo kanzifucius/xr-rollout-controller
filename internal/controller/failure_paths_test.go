@@ -89,7 +89,7 @@ func TestAcknowledgeEmptyRevisionStartDoesNotReTriggerAndCopiesActor(t *testing.
 		TriggerOutcome:     rollout.TriggerOutcomeApplied,
 	}
 	rev := revisionRecord{name: "db-rev-2", revision: 2, revisions: map[string]int64{"db-rev-1": 1, "db-rev-2": 2}}
-	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, trigger, nil, nil, rev); err != nil {
+	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, trigger, fleetSnapshot{}, rev); err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
 	if len(state.AcknowledgedTriggers) != 1 {
@@ -133,9 +133,14 @@ func TestActiveRevisionTracksTargetMidRollout(t *testing.T) {
 	}
 }
 
+func observedHealth(cr *rolloutsv1alpha1.CompositionRollout, state *rolloutsv1alpha1.CompositionRolloutState, managed []unstructured.Unstructured, revision string) rollout.Input {
+	var in rollout.Input
+	observeFleet(managed, state, revision, cr.Spec.DryRunEnabled()).evaluateHealth(&in, state, &cr.Spec)
+	return in
+}
+
 func TestEvaluateCanaryPatchStateCountsHealthyDirectlyAndRespectsMaxUnhealthy(t *testing.T) {
 	t.Parallel()
-	r := &CompositionRolloutReconciler{}
 	cr := &rolloutsv1alpha1.CompositionRollout{
 		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
 			Soak: rolloutsv1alpha1.SoakSpec{MaxUnhealthy: 1},
@@ -159,24 +164,23 @@ func TestEvaluateCanaryPatchStateCountsHealthyDirectlyAndRespectsMaxUnhealthy(t 
 	xp.SetCompositionRevisionRef(&b, "rev-1")
 	setXRConditions(&b, "False", now.Add(-time.Minute), "True", now.Add(-time.Hour))
 
-	allPatched, failed := r.evaluateCanaryPatchState(context.Background(), cr, rolloutsv1alpha1.CompositionTarget{}, state, []unstructured.Unstructured{a, b}, "rev-2")
-	if allPatched || failed {
-		t.Fatalf("got allPatched=%v failed=%v, want false, false (within MaxUnhealthy=1)", allPatched, failed)
+	in := observedHealth(cr, state, []unstructured.Unstructured{a, b}, "rev-2")
+	if in.CanaryAllPatched || in.CanaryFailed {
+		t.Fatalf("got allPatched=%v failed=%v, want false, false (within MaxUnhealthy=1)", in.CanaryAllPatched, in.CanaryFailed)
 	}
 	if state.Canary.Healthy != 1 || state.Canary.Unhealthy != 1 {
 		t.Fatalf("canary counts = (%d healthy, %d unhealthy), want (1, 1)", state.Canary.Healthy, state.Canary.Unhealthy)
 	}
 
 	cr.Spec.Soak.MaxUnhealthy = 0
-	_, failed = r.evaluateCanaryPatchState(context.Background(), cr, rolloutsv1alpha1.CompositionTarget{}, state, []unstructured.Unstructured{a, b}, "rev-2")
-	if !failed {
+	in = observedHealth(cr, state, []unstructured.Unstructured{a, b}, "rev-2")
+	if !in.CanaryFailed {
 		t.Fatal("expected failure when unhealthy (1) exceeds MaxUnhealthy (0)")
 	}
 }
 
 func TestEvaluateHealthSoakDetectsMidWindowFlapAndIgnoresPendingInWaves(t *testing.T) {
 	t.Parallel()
-	r := &CompositionRolloutReconciler{}
 	now := time.Now()
 	cr := &rolloutsv1alpha1.CompositionRollout{
 		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
@@ -196,9 +200,9 @@ func TestEvaluateHealthSoakDetectsMidWindowFlapAndIgnoresPendingInWaves(t *testi
 	xp.SetCompositionRevisionRef(&c1, "rev-2")
 	setXRConditions(&c1, "True", now.Add(-2*time.Minute), "True", now.Add(-time.Hour))
 
-	soakPassed, soakFailed, _, _ := r.evaluateHealth(soakState, cr, []unstructured.Unstructured{c1}, "rev-2")
-	if soakPassed || !soakFailed {
-		t.Fatalf("mid-soak flap: soakPassed=%v soakFailed=%v, want false, true", soakPassed, soakFailed)
+	in := observedHealth(cr, soakState, []unstructured.Unstructured{c1}, "rev-2")
+	if in.SoakPassed || !in.SoakFailed {
+		t.Fatalf("mid-soak flap: soakPassed=%v soakFailed=%v, want false, true", in.SoakPassed, in.SoakFailed)
 	}
 
 	// Wave health ignores pending XRs still on rev-1 even if unhealthy.
@@ -215,9 +219,9 @@ func TestEvaluateHealthSoakDetectsMidWindowFlapAndIgnoresPendingInWaves(t *testi
 	xp.SetCompositionRevisionRef(&pendingXR, "rev-1")
 	setXRConditions(&pendingXR, "False", now.Add(-time.Minute), "False", now.Add(-time.Minute))
 
-	_, _, waveFailed, complete := r.evaluateHealth(waveState, cr, []unstructured.Unstructured{updatedXR, pendingXR}, "rev-2")
-	if waveFailed || complete {
-		t.Fatalf("pending XRs on rev-1: waveFailed=%t complete=%t", waveFailed, complete)
+	in = observedHealth(cr, waveState, []unstructured.Unstructured{updatedXR, pendingXR}, "rev-2")
+	if in.WaveFailed || in.WavesComplete {
+		t.Fatalf("pending XRs on rev-1: waveFailed=%t complete=%t", in.WaveFailed, in.WavesComplete)
 	}
 }
 
@@ -250,7 +254,8 @@ func TestPromoteWaveFailureSetsPhaseBeforePauseAndRecordsEvent(t *testing.T) {
 	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "example.org", Version: "v1", Kind: "XDatabase"})
 	u.SetUID(types.UID("uid-a"))
 
-	if err := r.promoteWave(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, []unstructured.Unstructured{u}, "rev-2"); err != nil {
+	fleet := observeFleet([]unstructured.Unstructured{u}, state, "rev-2", false)
+	if err := r.promoteWave(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, fleet, "rev-2"); err != nil {
 		t.Fatalf("promoteWave: %v", err)
 	}
 	if state.Phase != rolloutsv1alpha1.PhasePaused || state.PhaseBeforePause != rolloutsv1alpha1.PhasePromoting {
@@ -360,7 +365,8 @@ func TestSourceRevisionRefreshesOnNewCycleAndBreaksTiesDeterministically(t *test
 		SourceRevision: rolloutsv1alpha1.RevisionInfo{Name: "rev-0", Revision: 0},
 	}
 	out := rollout.Output{Phase: rolloutsv1alpha1.PhaseCanarying, StartRollout: true}
-	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, nil, []unstructured.Unstructured{a, b}, nil, revisionRecord{name: "rev-3", revision: 3, revisions: revs}); err != nil {
+	fleet := observeFleet([]unstructured.Unstructured{a, b}, state, "rev-3", true)
+	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, nil, fleet, revisionRecord{name: "rev-3", revision: 3, revisions: revs}); err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
 	if state.SourceRevision.Name != "rev-a" {

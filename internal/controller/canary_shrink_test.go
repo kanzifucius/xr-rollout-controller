@@ -40,7 +40,8 @@ func TestShrinkCanarySelected(t *testing.T) {
 		{Namespace: "payments", Name: "b"},
 		{Namespace: "payments", Name: "c"},
 	}
-	kept, removed := shrinkCanarySelected(selected, managed)
+	index := observeFleet(managed, &rolloutsv1alpha1.CompositionRolloutState{}, "rev-2", false).byKey
+	kept, removed := shrinkCanarySelected(selected, index)
 	if len(kept) != 2 || kept[0].Name != "a" || kept[1].Name != "c" {
 		t.Fatalf("kept = %#v", kept)
 	}
@@ -48,7 +49,7 @@ func TestShrinkCanarySelected(t *testing.T) {
 		t.Fatalf("removed = %#v", removed)
 	}
 
-	same, none := shrinkCanarySelected(kept, managed)
+	same, none := shrinkCanarySelected(kept, index)
 	if len(none) != 0 || len(same) != 2 {
 		t.Fatalf("same=%#v none=%#v", same, none)
 	}
@@ -72,7 +73,8 @@ func TestReconcileCanaryShrinkPartial(t *testing.T) {
 	}
 	managed := []unstructured.Unstructured{*xrObj("ns", "keep")}
 	gvk := schema.GroupVersionKind{Group: "example.org", Version: "v1alpha1", Kind: "XDB"}
-	if r.reconcileCanaryShrink(context.Background(), cc, cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb"}, state, managed, gvk) {
+	index := observeFleet(managed, state, "rev-2", false).byKey
+	if r.reconcileCanaryShrink(context.Background(), cc, cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb"}, state, index, gvk) {
 		t.Fatal("expected continue after partial shrink")
 	}
 	if len(state.Canary.Selected) != 1 || state.Canary.Selected[0].Name != "keep" {
@@ -145,7 +147,6 @@ func TestReconcileCanaryShrinkEmptyKeepsSuspended(t *testing.T) {
 
 func TestEvaluateCanaryPatchStateAfterShrink(t *testing.T) {
 	t.Parallel()
-	r := &CompositionRolloutReconciler{}
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhaseCanarying,
 		Canary: rolloutsv1alpha1.CanaryStatus{
@@ -160,13 +161,14 @@ func TestEvaluateCanaryPatchStateAfterShrink(t *testing.T) {
 	setReadySynced(alive, true, true)
 
 	managed := []unstructured.Unstructured{*alive}
-	kept, _ := shrinkCanarySelected(state.Canary.Selected, managed)
+	index := observeFleet(managed, state, "rev-2", false).byKey
+	kept, _ := shrinkCanarySelected(state.Canary.Selected, index)
 	state.Canary.Selected = kept
 
 	cr := &rolloutsv1alpha1.CompositionRollout{}
-	allPatched, failed := r.evaluateCanaryPatchState(context.Background(), cr, rolloutsv1alpha1.CompositionTarget{}, state, managed, "rev-2")
-	if !allPatched || failed {
-		t.Fatalf("allPatched=%v failed=%v selected=%#v", allPatched, failed, state.Canary.Selected)
+	in := observedHealth(cr, state, managed, "rev-2")
+	if !in.CanaryAllPatched || in.CanaryFailed {
+		t.Fatalf("allPatched=%v failed=%v selected=%#v", in.CanaryAllPatched, in.CanaryFailed, state.Canary.Selected)
 	}
 }
 

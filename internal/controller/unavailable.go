@@ -23,7 +23,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
-	"github.com/kanzifucius/xr-rollout-controller/internal/metrics"
 )
 
 // noteCompositionUnavailable pauses one composition so siblings can continue.
@@ -41,18 +40,7 @@ func (r *CompositionRolloutReconciler) noteCompositionUnavailable(
 	if err == nil {
 		return
 	}
-	already := state.Phase == rolloutsv1alpha1.PhasePaused &&
-		state.PauseReason != nil &&
-		state.PauseReason.Reason == rolloutsv1alpha1.PauseReasonCompositionUnavailable &&
-		state.PauseReason.Message == err.Error()
-	pauseWithReason(state, rolloutsv1alpha1.PauseReasonCompositionUnavailable, err.Error())
-	if already {
-		return
-	}
-	metrics.IncPause(cc.cluster, cr.Name, target.Name, rolloutsv1alpha1.PauseReasonCompositionUnavailable, r.MetricsAggregateOnly)
-	if cc.recorder != nil {
-		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, err.Error())
-	}
+	r.pauseComposition(cc, cr, target.Name, state, rolloutsv1alpha1.PauseReasonCompositionUnavailable, err.Error())
 }
 
 func clearCompositionUnavailable(state *rolloutsv1alpha1.CompositionRolloutState) {

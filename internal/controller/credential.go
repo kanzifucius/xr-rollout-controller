@@ -23,7 +23,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
-	"github.com/kanzifucius/xr-rollout-controller/internal/metrics"
 )
 
 // credentialUnavailableError pauses one rollout. The Secret is missing,
@@ -133,15 +132,6 @@ func (r *CompositionRolloutReconciler) noteCredentialDenied(
 	if !credentialDenied(err) {
 		return false
 	}
-	already := state.Phase == rolloutsv1alpha1.PhasePaused &&
-		state.PauseReason != nil &&
-		state.PauseReason.Reason == rolloutsv1alpha1.PauseReasonCredentialDenied
-	pauseWithReason(state, rolloutsv1alpha1.PauseReasonCredentialDenied, err.Error())
-	if !already {
-		metrics.IncPause(cc.cluster, cr.Name, target.Name, rolloutsv1alpha1.PauseReasonCredentialDenied, r.MetricsAggregateOnly)
-		if cc.recorder != nil {
-			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, err.Error())
-		}
-	}
+	r.pauseComposition(cc, cr, target.Name, state, rolloutsv1alpha1.PauseReasonCredentialDenied, err.Error())
 	return true
 }

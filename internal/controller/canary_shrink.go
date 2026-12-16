@@ -20,11 +20,9 @@ import (
 	"context"
 	"strings"
 
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
-	"github.com/kanzifucius/xr-rollout-controller/internal/metrics"
 )
 
 // shrinkCanarySelected drops frozen canary members that are no longer in the
@@ -32,20 +30,15 @@ import (
 // xrSelector). Membership is not recomputed; only missing refs are removed.
 func shrinkCanarySelected(
 	selected []rolloutsv1alpha1.XRRef,
-	managed []unstructured.Unstructured,
+	managed xrIndex,
 ) (kept, removed []rolloutsv1alpha1.XRRef) {
 	if len(selected) == 0 {
 		return nil, nil
 	}
-	present := make(map[string]struct{}, len(managed))
-	for i := range managed {
-		u := &managed[i]
-		present[rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())] = struct{}{}
-	}
 	kept = make([]rolloutsv1alpha1.XRRef, 0, len(selected))
 	for i := range selected {
 		ref := selected[i]
-		if _, ok := present[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)]; ok {
+		if _, ok := managed[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)]; ok {
 			kept = append(kept, ref)
 			continue
 		}
@@ -55,23 +48,6 @@ func shrinkCanarySelected(
 		return selected, nil
 	}
 	return kept, removed
-}
-
-func canaryShrinkPausesWhenEmpty(phase rolloutsv1alpha1.RolloutPhase) bool {
-	switch phase {
-	case rolloutsv1alpha1.PhaseCanarying,
-		rolloutsv1alpha1.PhaseSoaking,
-		rolloutsv1alpha1.PhaseAwaitingApproval,
-		rolloutsv1alpha1.PhasePromoting:
-		return true
-	case rolloutsv1alpha1.PhaseIdle,
-		rolloutsv1alpha1.PhasePaused,
-		rolloutsv1alpha1.PhaseCompleted,
-		rolloutsv1alpha1.PhaseAborted:
-		return false
-	default:
-		return false
-	}
 }
 
 func pauseReasonBlocksCanaryEmpty(reason string) bool {
@@ -105,7 +81,7 @@ func (r *CompositionRolloutReconciler) reconcileCanaryShrink(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	target rolloutsv1alpha1.CompositionTarget,
 	state *rolloutsv1alpha1.CompositionRolloutState,
-	managed []unstructured.Unstructured,
+	managed xrIndex,
 	gvk schema.GroupVersionKind,
 ) (emptyPaused bool) {
 	kept, removed := shrinkCanarySelected(state.Canary.Selected, managed)
@@ -139,30 +115,15 @@ func (r *CompositionRolloutReconciler) reconcileCanaryShrink(
 		if state.PauseReason != nil && pauseReasonBlocksCanaryEmpty(state.PauseReason.Reason) {
 			return false
 		}
-		if !canaryShrinkPausesWhenEmpty(state.PhaseBeforePause) {
+		if !phaseTracksTargetRevision(state.PhaseBeforePause) {
 			return false
 		}
-	} else if !canaryShrinkPausesWhenEmpty(state.Phase) {
+	} else if !phaseTracksTargetRevision(state.Phase) {
 		return false
 	}
 
-	if state.Phase != rolloutsv1alpha1.PhasePaused {
-		prev := state.Phase
-		if prev == "" {
-			prev = rolloutsv1alpha1.PhaseIdle
-		}
-		state.PhaseBeforePause = prev
-	}
-	state.Phase = rolloutsv1alpha1.PhasePaused
-	state.PauseReason = &rolloutsv1alpha1.PauseReason{
-		Reason:  rolloutsv1alpha1.PauseReasonCanarySetEmpty,
-		Message: "canary set empty after members left the governed fleet",
-	}
-	metrics.IncPause(cc.cluster, cr.Name, target.Name, rolloutsv1alpha1.PauseReasonCanarySetEmpty, r.MetricsAggregateOnly)
-	if cc.recorder != nil {
-		cc.recorder.Eventf(cr, "Warning", "RolloutPaused",
-			"composition %s paused: canary set empty after members left the governed fleet", target.Name)
-	}
+	r.pauseComposition(cc, cr, target.Name, state, rolloutsv1alpha1.PauseReasonCanarySetEmpty,
+		"canary set empty after members left the governed fleet")
 	logger.Info("rollout paused",
 		"from", string(state.PhaseBeforePause),
 		"reason", rolloutsv1alpha1.PauseReasonCanarySetEmpty,

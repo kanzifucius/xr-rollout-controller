@@ -135,13 +135,13 @@ func TestPromotionCompletesFromLiveFleet(t *testing.T) {
 			cr.Spec.Canary = rolloutsv1alpha1.CanarySpec{Strategy: rolloutsv1alpha1.CanaryStrategyCount, Count: int32Ptr(1)}
 			cr.Spec.Promotion.DefaultPolicy = rolloutsv1alpha1.PromotionAutoPromote
 			cr.Spec.Waves.WaveSoak.Duration = time.Minute
-			xr := fleetXR("canary", "new")
-			if tc.dry {
-				xp.SetCompositionRevisionRef(xr, "old")
-			}
-			r := fleetReconciler("new", xr)
+			cr.Spec.Waves.BatchSize = intstr.FromInt32(1)
+			patches := &selectivePatchFailer{}
+			live := "old"
+			r := fleetReconciler("new", fleetXR("canary", live))
 			state := &rolloutsv1alpha1.CompositionRolloutState{Composition: "db", Phase: rolloutsv1alpha1.PhaseIdle}
 			step := func() {
+				r.Client = patches
 				r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state)
 			}
 			for _, phase := range []rolloutsv1alpha1.RolloutPhase{
@@ -151,15 +151,26 @@ func TestPromotionCompletesFromLiveFleet(t *testing.T) {
 				if state.Phase != phase {
 					t.Fatalf("wanted %s before completion, got %#v", phase, state)
 				}
+				if phase == rolloutsv1alpha1.PhaseCanarying && !tc.dry {
+					live = "new"
+					r = fleetReconciler("new", fleetXR("canary", live))
+				}
+				if phase == rolloutsv1alpha1.PhaseSoaking && tc.shrunk {
+					r = fleetReconciler("new", fleetXR("canary", live), fleetXR("w1", "old"), fleetXR("w2", "old"), fleetXR("w3", "old"))
+				}
 			}
+			wantUpdates := 1
 			if tc.shrunk {
-				end := metav1.NewTime(time.Now().Add(30 * time.Second))
-				state.Wave = rolloutsv1alpha1.WaveStatus{Current: 1, Total: 3, WaveEndsAt: &end}
+				if state.Wave.Current != 1 || state.Wave.Total != 3 || state.Wave.WaveEndsAt == nil {
+					t.Fatalf("initial wave = %#v", state.Wave)
+				}
+				wantUpdates++
+				r = fleetReconciler("new", fleetXR("canary", live), fleetXR("w1", live))
 				step()
 				if state.Phase != rolloutsv1alpha1.PhasePromoting || state.CompletedAt != nil || (tc.dry && state.DryRun.CompletedAt != nil) {
 					t.Fatalf("completed before final wave soak: %#v", state)
 				}
-				end = metav1.NewTime(time.Now().Add(-time.Second))
+				state.Wave.WaveEndsAt = ptrTime(metav1.NewTime(time.Now().Add(-time.Second)))
 			}
 			step()
 			if state.Wave.Current != state.Wave.Total {
@@ -167,10 +178,11 @@ func TestPromotionCompletesFromLiveFleet(t *testing.T) {
 			}
 			if tc.dry {
 				if state.Phase != rolloutsv1alpha1.PhaseIdle || state.CompletedAt != nil || state.DryRun.CompletedAt == nil ||
-					len(state.Simulation()) != 1 || state.UpdatedXRs != 0 {
+					len(state.Simulation()) != wantUpdates || state.UpdatedXRs != 0 || len(patches.patched) != 0 {
 					t.Fatalf("simulated completion = %#v", state)
 				}
-			} else if state.Phase != rolloutsv1alpha1.PhaseCompleted || state.CompletedAt == nil || state.UpdatedXRs != 1 {
+			} else if state.Phase != rolloutsv1alpha1.PhaseCompleted || state.CompletedAt == nil ||
+				int(state.UpdatedXRs) != wantUpdates || len(patches.patched) != wantUpdates {
 				t.Fatalf("completion = %#v", state)
 			}
 		})

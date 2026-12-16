@@ -202,6 +202,25 @@ func pauseWithReason(st *rolloutsv1alpha1.CompositionRolloutState, reason, messa
 	}
 }
 
+// pauseComposition records a per-composition pause once. A changed
+// discovery error is worth reporting even while access is unavailable.
+func (r *CompositionRolloutReconciler) pauseComposition(
+	cc clusterClients, cr *rolloutsv1alpha1.CompositionRollout, name string,
+	state *rolloutsv1alpha1.CompositionRolloutState, reason, message string,
+) {
+	already := state.Phase == rolloutsv1alpha1.PhasePaused && state.PauseReason != nil &&
+		state.PauseReason.Reason == reason &&
+		(reason != rolloutsv1alpha1.PauseReasonCompositionUnavailable || state.PauseReason.Message == message)
+	pauseWithReason(state, reason, message)
+	if already {
+		return
+	}
+	metrics.IncPause(cc.cluster, cr.Name, name, reason, r.MetricsAggregateOnly)
+	if cc.recorder != nil {
+		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", name, message)
+	}
+}
+
 // clearIdlePause restores an Idle composition after an object-wide pause
 // (such as spec.suspend or overlap) is lifted, because Idle compositions have
 // no target revision and cannot be resumed with a manual Resume trigger.
