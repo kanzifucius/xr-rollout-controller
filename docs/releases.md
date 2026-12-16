@@ -22,7 +22,17 @@ You can also cut a release from the Actions UI. Run the **Release** workflow wit
 | Input | Values |
 |-------|--------|
 | `kind` | `release-candidate` (pre-release) or `stable` (full release) |
-| `version` | SemVer **without** a leading `v` (for example `0.1.0-rc.10` or `0.1.0`) |
+| `bump` | `patch` or `minor` (used when `version` is empty) |
+| `version` | Optional SemVer **without** a leading `v`. Leave empty to auto-calculate. |
+
+Bump rules when `version` is empty (from existing git tags):
+
+| `kind` | Result |
+|--------|--------|
+| `stable` | Next version from the highest stable tag: `patch` bumps PATCH, `minor` bumps MINOR and resets PATCH to 0. With no stable tags, the base is `0.0.0` (so patch → `0.0.1`, minor → `0.1.0`). |
+| `release-candidate` | If an **open** `vX.Y.Z-rc.N` line exists (no stable `vX.Y.Z` yet), emit `X.Y.Z-rc.(N+1)` (for example `v0.1.0-rc.9` → `0.1.0-rc.10`). If none, open `next_stable(bump)-rc.1`. Only numeric `-rc.N` tags are auto-bumped; use `version` for `alpha` or other forms. |
+
+There is no `major` bump in the UI; pass an explicit `version` for a major. An explicit `version` still wins over `bump`.
 
 That run creates the annotated tag on the selected ref, then publishes the image, GitHub Release, and chart. Because `GITHUB_TOKEN` cannot start a second workflow from that tag push, publish docs next by running the **docs** workflow with the same tag (for example `v0.1.0-rc.10`), or leave the tag input empty to refresh `dev`.
 

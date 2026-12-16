@@ -10,12 +10,14 @@
 #     chart version is the tag without v and is not retagged onto a stable
 #     version or latest.
 # workflow_dispatch can cut the same artefacts without a prior local tag
-# push: choose release-candidate or stable and pass the SemVer without v.
-# That path creates the annotated git tag, then publishes. Docs stay in
-# docs.yml (run that workflow with the same tag after a manual release).
-# The same tag's GitHub Release also attaches the xr-rollout CLI binaries.
-# There is no separate CLI tag. Pre-release tags stay prerelease and are
-# not marked Latest. Docs for the same tag are published by docs.yml, not this file.
+# push: choose release-candidate or stable, optionally bump (patch|minor)
+# when version is empty, or pass an explicit SemVer without v. Empty version
+# derives the next tag from existing git tags (hack/release-tag.sh). That
+# path creates the annotated git tag, then publishes. Docs stay in docs.yml
+# (run that workflow with the same tag after a manual release). The same
+# tag's GitHub Release also attaches the xr-rollout CLI binaries. There is
+# no separate CLI tag. Pre-release tags stay prerelease and are not marked
+# Latest. Docs for the same tag are published by docs.yml, not this file.
 name: Release
 
 on:
@@ -34,16 +36,25 @@ on:
           - stable
         required: true
         default: release-candidate
-      version:
-        description: Semver without leading v (e.g. 0.1.0-rc.10 or 0.1.0)
-        type: string
+      bump:
+        description: When version is empty — patch or minor from the latest stable (also opens a new RC line when none is open)
+        type: choice
+        options:
+          - patch
+          - minor
         required: true
+        default: patch
+      version:
+        description: Optional SemVer without leading v (e.g. 0.1.0-rc.10 or 0.1.0). Leave empty to auto-calculate.
+        type: string
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && (inputs.version != '' && format('v{0}', inputs.version) || format('dispatch-{0}', github.run_id)) || github.ref }}
   cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
 
 jobs:
@@ -61,11 +72,13 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          fetch-tags: true
 
       - name: Resolve tag
         id: meta
         env:
           DISPATCH_KIND: ${{ github.event_name == 'workflow_dispatch' && inputs.kind || '' }}
+          DISPATCH_BUMP: ${{ github.event_name == 'workflow_dispatch' && inputs.bump || '' }}
           DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
         run: |
           set -euo pipefail
@@ -76,7 +89,7 @@ jobs:
           release_tag=
 
           if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
-            resolve_dispatch_release "${DISPATCH_KIND}" "${DISPATCH_VERSION}"
+            resolve_dispatch_release "${DISPATCH_KIND}" "${DISPATCH_BUMP}" "${DISPATCH_VERSION}"
             release_tag="${RELEASE_TAG}"
             publish_release=true
             echo "Manual ${DISPATCH_KIND} release ${release_tag}"

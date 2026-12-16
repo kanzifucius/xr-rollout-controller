@@ -183,30 +183,74 @@ if bash "${root}/hack/release-tag.sh" >/dev/null 2>&1; then
   fail "cli accepted a missing argument"
 fi
 
-if ! resolve_dispatch_release "release-candidate" "1.2.3-rc.9"; then
+if ! resolve_dispatch_release "release-candidate" "patch" "1.2.3-rc.9"; then
   fail "resolve_dispatch_release rejected a valid RC"
 fi
 check "dispatch RC tag" "${RELEASE_TAG}" "v1.2.3-rc.9"
 check "dispatch RC kind" "${RELEASE_KIND}" "prerelease"
 
-if ! resolve_dispatch_release "stable" "1.2.3"; then
+if ! resolve_dispatch_release "stable" "patch" "1.2.3"; then
   fail "resolve_dispatch_release rejected a valid stable"
 fi
 check "dispatch stable tag" "${RELEASE_TAG}" "v1.2.3"
 check "dispatch stable kind" "${RELEASE_KIND}" "stable"
 
-if resolve_dispatch_release "release-candidate" "1.2.3" 2>/dev/null; then
+if resolve_dispatch_release "release-candidate" "patch" "1.2.3" 2>/dev/null; then
   fail "release-candidate accepted a stable version"
 fi
-if resolve_dispatch_release "stable" "1.2.3-rc.1" 2>/dev/null; then
+if resolve_dispatch_release "stable" "patch" "1.2.3-rc.1" 2>/dev/null; then
   fail "stable accepted a pre-release version"
 fi
-if resolve_dispatch_release "release-candidate" "v1.2.3-rc.1" 2>/dev/null; then
+if resolve_dispatch_release "release-candidate" "patch" "v1.2.3-rc.1" 2>/dev/null; then
   fail "dispatch accepted a leading v"
 fi
-if resolve_dispatch_release "beta" "1.2.3-rc.1" 2>/dev/null; then
+if resolve_dispatch_release "beta" "patch" "1.2.3-rc.1" 2>/dev/null; then
   fail "dispatch accepted an unknown kind"
 fi
+if resolve_dispatch_release "stable" "major" "1.2.3" 2>/dev/null; then
+  fail "dispatch accepted major bump"
+fi
+
+with_tags() {
+  RELEASE_TAG_LIST="$1"
+  shift
+  "$@"
+  unset RELEASE_TAG_LIST
+}
+
+got="$(with_tags $'v0.1.0-rc.9\nv0.1.0-rc.8\n' next_rc_version patch)"
+check "next RC after open line" "${got}" "0.1.0-rc.10"
+
+got="$(with_tags $'v0.1.0-rc.9\nv0.1.0\n' next_rc_version patch)"
+check "next RC after stable closes line (patch)" "${got}" "0.1.1-rc.1"
+
+got="$(with_tags $'v0.1.0-rc.9\nv0.1.0\n' next_rc_version minor)"
+check "next RC after stable closes line (minor)" "${got}" "0.2.0-rc.1"
+
+got="$(with_tags $'v1.2.3\nv1.2.3+sha\nv1.1.9\n' next_stable_version patch)"
+check "next stable patch" "${got}" "1.2.4"
+
+got="$(with_tags $'v1.2.3\n' next_stable_version minor)"
+check "next stable minor" "${got}" "1.3.0"
+
+got="$(with_tags "" next_stable_version patch)"
+check "next stable from empty" "${got}" "0.0.1"
+
+got="$(with_tags "" next_rc_version minor)"
+check "next RC from empty (minor)" "${got}" "0.1.0-rc.1"
+
+got="$(with_tags $'v0.2.0-rc.1\nv0.1.0-rc.9\n' next_rc_version patch)"
+check "next RC prefers higher open base" "${got}" "0.2.0-rc.2"
+
+if ! with_tags $'v0.1.0-rc.9\n' resolve_dispatch_release "release-candidate" "patch" ""; then
+  fail "auto RC resolve failed"
+fi
+check "auto RC tag" "${RELEASE_TAG}" "v0.1.0-rc.10"
+
+if ! with_tags $'v0.1.0\n' resolve_dispatch_release "stable" "minor" ""; then
+  fail "auto stable resolve failed"
+fi
+check "auto stable tag" "${RELEASE_TAG}" "v0.2.0"
 
 cd "${root}"
 
@@ -231,6 +275,9 @@ require_text ".github/workflows/release.yml" "dist/compositionrollouts.crd.yaml"
 require_text ".github/workflows/release.yml" "workflow_dispatch"
 require_text ".github/workflows/release.yml" "release-candidate"
 require_text ".github/workflows/release.yml" "stable"
+require_text ".github/workflows/release.yml" "DISPATCH_BUMP"
+require_text ".github/workflows/release.yml" "Leave empty to auto-calculate"
+require_text ".github/workflows/release.yml" "inputs.bump"
 require_text ".github/workflows/docs.yml" "hack/release-tag.sh"
 require_text ".github/workflows/docs.yml" "classify_release_tag"
 require_text ".github/workflows/docs.yml" "release_docs_alias"
