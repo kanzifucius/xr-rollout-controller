@@ -46,45 +46,39 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	target rolloutsv1alpha1.CompositionTarget,
 	state *rolloutsv1alpha1.CompositionRolloutState,
-) (compositionReconcileResult, error) {
+) compositionReconcileResult {
 	res := compositionReconcileResult{requeueAfter: periodicRequeue}
 
 	latest, err := r.latestCompositionRevision(ctx, cc, target.Name)
 	if err != nil {
-		if r.noteCredentialDenied(cc, cr, target, state, err) {
-			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-			return res, nil
+		if !r.noteCredentialDenied(cc, cr, target, state, err) {
+			r.noteCompositionUnavailable(cc, cr, target, state, err)
 		}
-		r.noteCompositionUnavailable(cc, cr, target, state, err)
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	gvk, err := r.compositeTypeGVK(ctx, cc, target.Name)
 	if err != nil {
-		if r.noteCredentialDenied(cc, cr, target, state, err) {
-			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-			return res, nil
+		if !r.noteCredentialDenied(cc, cr, target, state, err) {
+			r.noteCompositionUnavailable(cc, cr, target, state, err)
 		}
-		r.noteCompositionUnavailable(cc, cr, target, state, err)
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 	if err := r.ensureXRWatch(cc, gvk); err != nil {
 		r.noteCompositionUnavailable(cc, cr, target, state, err)
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	xrs, err := r.listXRs(ctx, cc, gvk)
 	if err != nil {
-		if r.noteCredentialDenied(cc, cr, target, state, err) {
-			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-			return res, nil
+		if !r.noteCredentialDenied(cc, cr, target, state, err) {
+			r.noteCompositionUnavailable(cc, cr, target, state, err)
 		}
-		r.noteCompositionUnavailable(cc, cr, target, state, err)
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	// Access succeeded; clear a prior CompositionUnavailable pause so this
@@ -119,7 +113,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 
 	if r.reconcileCanaryShrink(ctx, cc, cr, target, state, managed, gvk) {
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	trigger := rollout.FindPendingTrigger(cr.Spec.Triggers, state.AcknowledgedTriggers, target.Name)
@@ -130,23 +124,21 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 			state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: rolloutsv1alpha1.PauseReasonSuspended, Message: "spec.suspend is true"}
 		}
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	if settleDryRun(cc.environment, cr, state) {
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	targetMissing, err := targetRevisionMissing(ctx, cc, target.Name, state)
 	if err != nil {
-		if r.noteCredentialDenied(cc, cr, target, state, err) {
-			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-			return res, nil
+		if !r.noteCredentialDenied(cc, cr, target, state, err) {
+			r.noteCompositionUnavailable(cc, cr, target, state, err)
 		}
-		r.noteCompositionUnavailable(cc, cr, target, state, err)
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	in := rollout.Input{
@@ -180,14 +172,14 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		// belt-and-braces pause so siblings still get a status write.
 		r.noteCompositionUnavailable(cc, cr, target, state, err)
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res, nil
+		return res
 	}
 
 	metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 	metrics.SetCanaryUnhealthy(cc.cluster, cr.Name, target.Name, state.Canary.Unhealthy, r.MetricsAggregateOnly)
 
 	res.requeueAfter = r.timingRequeue(state)
-	return res, nil
+	return res
 }
 
 func (r *CompositionRolloutReconciler) applyTransition(
