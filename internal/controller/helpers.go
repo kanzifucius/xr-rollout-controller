@@ -305,10 +305,6 @@ func claimedCompositionNames(cr *rolloutsv1alpha1.CompositionRollout) []string {
 	return governedNames(cr.Spec.Compositions)
 }
 
-func compositionNamesOverlap(a, b []rolloutsv1alpha1.CompositionTarget) (string, bool) {
-	return nameSetsOverlap(governedNames(a), governedNames(b))
-}
-
 func nameSetsOverlap(a, b []string) (string, bool) {
 	set := map[string]struct{}{}
 	for _, name := range a {
