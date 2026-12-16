@@ -164,7 +164,7 @@ Top-level conditions aggregate every composition: `Progressing`, `AwaitingApprov
 | `totalXRs`, `updatedXRs`, `healthyXRs`, `unmanagedXRs` | Fleet accounting. Unmanaged includes Automatic XRs. |
 | `canary.selected` | Frozen canary members (`namespace` / `name`) |
 | `wave` | Current wave, total waves, and when the wave soak ends |
-| `pauseReason` | Machine-readable reason while `Paused` |
+| `pauseReason` | Machine-readable reason while `Paused` (for example `CanaryUnhealthy`, `PatchFailed`, `CompositionUnavailable`). One composition's pause does not stop the others. |
 | `acknowledgedTriggers` | Triggers already consumed, so each entry acts once |
 | `changeNumber` | Ticket copied from the `Start` that opened this cycle. Empty means no ticket. The next cycle replaces it. |
 | `metadata` | String map copied from that `Start`. The next cycle replaces it. |

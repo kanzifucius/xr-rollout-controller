@@ -51,29 +51,44 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	latest, err := r.latestCompositionRevision(ctx, cc, target.Name)
 	if err != nil {
 		if r.noteCredentialDenied(cc, cr, target, state, err) {
+			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 			return res, nil
 		}
+		r.noteCompositionUnavailable(cc, cr, target, state, err)
+		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 		return res, nil
 	}
 
 	gvk, err := r.compositeTypeGVK(ctx, cc, target.Name)
 	if err != nil {
 		if r.noteCredentialDenied(cc, cr, target, state, err) {
+			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 			return res, nil
 		}
-		return res, err
+		r.noteCompositionUnavailable(cc, cr, target, state, err)
+		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		return res, nil
 	}
 	if err := r.ensureXRWatch(cc, gvk); err != nil {
-		return res, err
+		r.noteCompositionUnavailable(cc, cr, target, state, err)
+		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		return res, nil
 	}
 
 	xrs, err := r.listXRs(ctx, cc, gvk)
 	if err != nil {
 		if r.noteCredentialDenied(cc, cr, target, state, err) {
+			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 			return res, nil
 		}
-		return res, err
+		r.noteCompositionUnavailable(cc, cr, target, state, err)
+		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		return res, nil
 	}
+
+	// Access succeeded; clear a prior CompositionUnavailable pause so this
+	// composition can resume without an explicit Resume trigger.
+	clearCompositionUnavailable(state)
 
 	managed, unmanaged, updated, pending := partitionFleet(xrs, target, latest.name)
 	state.TotalXRs = int32(len(managed) + len(unmanaged))

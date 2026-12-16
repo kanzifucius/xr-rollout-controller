@@ -58,6 +58,7 @@ Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, `CanaryStrategy`, 
 - `spec.triggers` is append-only from the controller's point of view. Acknowledge in status. Do not delete or edit spec. `Approve`, `Resume`, and `Abort` must match the target revision or they are `Stale`.
 - `spec.notifications` is optional. The controller that owns status sends one POST per matching event. An empty `stages` list means every phase change. `Wave` and `Trigger` are opt-in. Auth is none, bearer, a static header map, or basic, from a Secret in the controller namespace. There is no HMAC and no mTLS. A miss is recorded on `status.notificationMisses`, is not retried, and does not pause the rollout.
 - Abort and pause do not revert XRs already moved to the new revision.
+- A per-composition operational failure (list/discover/watch/patch for that Composition) pauses that composition in `status.rollouts[]` and continues the others on the same `CompositionRollout`. `CompositionUnavailable` clears when access works again; `CredentialDenied` still needs `Resume`. Overlap and `spec.suspend` still pause every composition.
 - `spec.suspend` pauses every composition and ignores triggers until it is cleared.
 - Two `CompositionRollout` objects must not claim the same composition. Admission rejects it; the reconciler still pauses on overlap.
 - Metrics must not use per-XR labels. `--metrics-aggregate-only` drops the composition label.

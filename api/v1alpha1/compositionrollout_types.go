@@ -64,8 +64,9 @@ const (
 	PauseReasonOverlap               = "CompositionOverlap"
 	PauseReasonTargetRevisionGone    = "TargetRevisionGone"
 	PauseReasonSchemaChange          = "SchemaChange"
-	PauseReasonCredentialUnavailable = "CredentialUnavailable"
-	PauseReasonCredentialDenied      = "CredentialDenied"
+	PauseReasonCredentialUnavailable  = "CredentialUnavailable"
+	PauseReasonCredentialDenied       = "CredentialDenied"
+	PauseReasonCompositionUnavailable = "CompositionUnavailable"
 
 	NotificationStageIdle             NotificationStage = "Idle"
 	NotificationStageCanarying        NotificationStage = "Canarying"

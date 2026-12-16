@@ -99,7 +99,10 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		if credentialDenied(err) {
 			return r.writeExpandCredentialDenied(ctx, cc, cr, beforeRollouts, beforeStatus, err)
 		}
-		return ctrl.Result{}, err
+		// Discovery/list of Compositions failed (apiGroups path). Pause every
+		// composition we already know about and continue to status write so a
+		// transient list error does not leave siblings without an update.
+		return r.writeGovernedExpandFailed(ctx, cc, cr, beforeRollouts, beforeStatus, err)
 	}
 
 	overlap, message, err := r.detectOverlap(ctx, cc, cr)
@@ -146,8 +149,12 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 
 		compRes, err := r.reconcileComposition(ctx, cc, cr, target, state)
 		if err != nil {
+			// Operational failures should already pause this composition and
+			// return nil. Any unexpected error still isolates here so other
+			// compositions keep progressing and status is written.
 			logger.Error(err, "reconcile composition", "composition", target.Name)
-			return ctrl.Result{}, err
+			r.noteCompositionUnavailable(cc, cr, target, state, err)
+			continue
 		}
 		if compRes.requeueAfter > 0 && compRes.requeueAfter < minRequeue {
 			minRequeue = compRes.requeueAfter
