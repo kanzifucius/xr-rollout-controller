@@ -50,7 +50,6 @@ func (r *CompositionRolloutReconciler) pauseOnOperationalError(
 	if !r.noteCredentialDenied(cc, cr, target, state, err) {
 		r.noteCompositionUnavailable(cc, cr, target, state, err)
 	}
-	metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 }
 
 func (r *CompositionRolloutReconciler) reconcileComposition(
@@ -102,8 +101,6 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	}
 	state.HealthyXRs = healthyCount
 
-	metrics.SetXRCounts(cc.cluster, cr.Name, target.Name, int32(len(managed)), state.UpdatedXRs, state.HealthyXRs, state.UnmanagedXRs, r.MetricsAggregateOnly)
-
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
 	logger.V(1).Info("listed XR fleet",
 		"gvk", gvk.String(),
@@ -116,14 +113,12 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	)
 
 	if r.reconcileCanaryShrink(ctx, cc, cr, target, state, managed, gvk) {
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 		return res
 	}
 
 	trigger := rollout.FindPendingTrigger(cr.Spec.Triggers, state.AcknowledgedTriggers, target.Name)
 
 	if settleDryRun(cc.environment, cr, state) {
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 		return res
 	}
 
@@ -163,12 +158,8 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		// applyTransition should isolate operational failures itself. Keep a
 		// belt-and-braces pause so siblings still get a status write.
 		r.noteCompositionUnavailable(cc, cr, target, state, err)
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 		return res
 	}
-
-	metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-	metrics.SetCanaryUnhealthy(cc.cluster, cr.Name, target.Name, state.Canary.Unhealthy, r.MetricsAggregateOnly)
 
 	res.requeueAfter = r.timingRequeue(state)
 	return res

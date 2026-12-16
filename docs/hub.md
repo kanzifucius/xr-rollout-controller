@@ -26,4 +26,4 @@ Read health on the hub object: phase, pause reason, canary counts. Events are re
 
 The promoter still only appends `Start`, and it appends it on the hub object whose `spec.cluster` is the next cluster. `Paused` and `Aborted` do not promote. The pipeline matches `spec.cluster`. It does not select a kubeconfig.
 
-The metrics rollout label is `<spec.cluster>/<object name>`, for example `acc/team-payments`. There is no per-XR label. `--metrics-aggregate-only` drops the composition label and keeps the cluster prefix, for example `acc/_all`.
+The metrics rollout label is `<spec.cluster>/<object name>`, for example `acc/team-payments`. There is no per-XR label. With [`--metrics-aggregate-only`](install.md#prometheus-metrics), all rollouts for the same `spec.cluster` contribute to one set of totals, for example `rollout="acc/_all",composition="_all"`.

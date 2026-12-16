@@ -83,6 +83,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 	cr := &rolloutsv1alpha1.CompositionRollout{}
 	if err := cc.apiClient().Get(ctx, req.NamespacedName, cr); err != nil {
 		if errors.IsNotFound(err) {
+			metrics.DeleteRollout(req.Name)
 			return ctrl.Result{}, nil
 		}
 		return ctrl.Result{}, err
@@ -115,7 +116,6 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		for i := range targets {
 			st := findCompositionState(&cr.Status, targets[i].Name)
 			pauseWithReason(st, rolloutsv1alpha1.PauseReasonOverlap, message)
-			metrics.SetPhase(cc.cluster, cr.Name, targets[i].Name, st.Phase, r.MetricsAggregateOnly)
 		}
 		if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
 			return ctrl.Result{}, err
@@ -130,7 +130,6 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		for i := range targets {
 			st := findCompositionState(&cr.Status, targets[i].Name)
 			pauseWithReason(st, rolloutsv1alpha1.PauseReasonSuspended, "spec.suspend is true")
-			metrics.SetPhase(cc.cluster, cr.Name, targets[i].Name, st.Phase, r.MetricsAggregateOnly)
 		}
 		if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
 			return ctrl.Result{}, err
@@ -175,6 +174,7 @@ func (r *CompositionRolloutReconciler) finalizeStatus(
 	if err := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
 		return err
 	}
+	metrics.SetRollout(cc.cluster, cr, r.MetricsAggregateOnly)
 	if len(cr.Spec.Notifications) == 0 {
 		return nil
 	}
