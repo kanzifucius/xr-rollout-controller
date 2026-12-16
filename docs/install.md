@@ -45,7 +45,7 @@ Private forks still need a token with `read:packages` and an image pull secret. 
 | `image.tag` | chart `appVersion` | Image tag. Release charts set `appVersion` to the git tag, for example `v1.2.3` |
 | `environment` | `dev` | Passed as `--environment`. This is the promotion key in local mode and on each remote spoke. Hub reads `xp.kanzifucius.io/environment` on the kubeconfig Secret instead. |
 | `mode` | `local` | `local` (default), `remote`, or `hub`. Remote and hub are alpha. |
-| `metricsAggregateOnly` | `false` | Drop per-composition Prometheus labels |
+| `metricsAggregateOnly` | `false` | [Aggregate rollout metrics by cluster](#prometheus-metrics) |
 | `resources` | 10m/64Mi request, 500m/128Mi limit | Container resources |
 | `metrics.service.enabled` | `true` | Metrics Service on port 8443 |
 | `metrics.serviceMonitor.enabled` | `false` | Prometheus Operator ServiceMonitor |
@@ -64,6 +64,18 @@ Approve and Resume triggers are rejected unless the caller is in the group `xp.k
 XR access is aggregated from ClusterRoles labelled `xp.kanzifucius.io/aggregate-to-rollout-controller=true`. The chart binds that aggregate ClusterRole to the controller ServiceAccount. `aggregationRule` is a top-level field on the ClusterRole.
 
 Helm installs CRDs from `crds/` on the first install and does not upgrade them. After a chart upgrade, apply the `compositionrollouts.crd.yaml` asset from the GitHub Release.
+
+## Prometheus metrics
+
+By default, rollout gauges report each composition separately. `xr_rollout_phase` is `1` for its current phase and `0` for the others. No metric identifies individual XRs.
+
+Set `metricsAggregateOnly=true` (`--metrics-aggregate-only`) to combine all rollouts and compositions in each cluster. The labels become `rollout="_all"` and `composition="_all"`. In hub mode the rollout label keeps the logical cluster prefix, for example `rollout="acc/_all"`.
+
+- `xr_rollout_xrs` totals the fleet for each `state` (`managed`, `updated`, `healthy` or `unmanaged`). `xr_rollout_canary_unhealthy` totals unhealthy canary XRs.
+- `xr_rollout_phase` counts compositions in each phase. To alert when any composition is paused, use `xr_rollout_phase{phase="Paused"} > 0` in either mode.
+- `xr_rollout_promotion_hops` counts hops with the same pipeline, source, destination, action and reason. Only `composition` becomes `_all` for promotion metrics.
+
+When the controller observes a removed target, a changed hop or a deleted object, its old values no longer contribute to gauges. Counters keep their cumulative values until the process restarts.
 
 ## Controller logs
 
