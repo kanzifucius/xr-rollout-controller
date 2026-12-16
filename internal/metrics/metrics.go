@@ -123,20 +123,21 @@ func labels(clusterName, rollout, composition string, aggregateOnly bool) (rollo
 	return clusterName + "/" + rollout, composition
 }
 
+var allRolloutPhases = []rolloutsv1alpha1.RolloutPhase{
+	rolloutsv1alpha1.PhaseIdle,
+	rolloutsv1alpha1.PhaseCanarying,
+	rolloutsv1alpha1.PhaseSoaking,
+	rolloutsv1alpha1.PhaseAwaitingApproval,
+	rolloutsv1alpha1.PhasePromoting,
+	rolloutsv1alpha1.PhasePaused,
+	rolloutsv1alpha1.PhaseCompleted,
+	rolloutsv1alpha1.PhaseAborted,
+}
+
 // SetPhase records the active phase gauge (exactly one phase label set to 1).
 func SetPhase(clusterName, rollout, composition string, phase rolloutsv1alpha1.RolloutPhase, aggregateOnly bool) {
 	r, c := labels(clusterName, rollout, composition, aggregateOnly)
-	phases := []rolloutsv1alpha1.RolloutPhase{
-		rolloutsv1alpha1.PhaseIdle,
-		rolloutsv1alpha1.PhaseCanarying,
-		rolloutsv1alpha1.PhaseSoaking,
-		rolloutsv1alpha1.PhaseAwaitingApproval,
-		rolloutsv1alpha1.PhasePromoting,
-		rolloutsv1alpha1.PhasePaused,
-		rolloutsv1alpha1.PhaseCompleted,
-		rolloutsv1alpha1.PhaseAborted,
-	}
-	for _, p := range phases {
+	for _, p := range allRolloutPhases {
 		v := 0.0
 		if p == phase {
 			v = 1
@@ -205,6 +206,32 @@ func SetPromotionHops(pipeline string, hops []PromotionHop, aggregateOnly bool) 
 		promotionHops.WithLabelValues(cur.pipeline, cur.from, cur.to, cur.composition, cur.action, cur.reason).Set(1)
 	}
 	promotionHopSeries[pipeline] = next
+}
+
+// DeleteRollout removes gauge series for a deleted CompositionRollout composition.
+// In aggregate-only mode the shared _all series is preserved.
+func DeleteRollout(clusterName, rollout, composition string, aggregateOnly bool) {
+	if aggregateOnly {
+		return
+	}
+	r, c := labels(clusterName, rollout, composition, false)
+	for _, p := range allRolloutPhases {
+		rolloutPhase.DeleteLabelValues(r, c, string(p))
+	}
+	for _, state := range []string{StateManaged, StateUpdated, StateHealthy, StateUnmanaged} {
+		rolloutXRs.DeleteLabelValues(r, c, state)
+	}
+	canaryUnhealthy.DeleteLabelValues(r, c)
+}
+
+// DeletePipeline removes tracked promotion hop gauge series for a deleted PromotionPipeline.
+func DeletePipeline(pipeline string) {
+	promotionHopMu.Lock()
+	defer promotionHopMu.Unlock()
+	for _, old := range promotionHopSeries[pipeline] {
+		promotionHops.DeleteLabelValues(old.pipeline, old.from, old.to, old.composition, old.action, old.reason)
+	}
+	delete(promotionHopSeries, pipeline)
 }
 
 // IncPromotionWrite counts one Start append that succeeded.

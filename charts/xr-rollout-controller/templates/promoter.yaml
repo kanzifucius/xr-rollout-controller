@@ -1,5 +1,6 @@
 {{- $mode := .Values.mode | default "local" }}
 {{- if or (eq $mode "remote") (eq $mode "hub") }}
+{{- $secretNamespace := default .Release.Namespace .Values.promoter.secretNamespace }}
 {{/*
 Kubeconfig Secrets are not created by this chart.
 Remote mode: one Secret per cluster. The Secret name is the cluster name.
@@ -11,7 +12,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: dev
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $secretNamespace }}
   labels:
     sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
   annotations:
@@ -24,7 +25,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: acc
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $secretNamespace }}
   labels:
     sigs.k8s.io/multicluster-runtime-kubeconfig: "true"
   annotations:
@@ -39,7 +40,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ include "xr-rollout-controller.fullname" . }}-promoter
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $secretNamespace }}
   labels:
     {{- include "xr-rollout-controller.labels" . | nindent 4 }}
 rules:
@@ -56,7 +57,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: {{ include "xr-rollout-controller.fullname" . }}-promoter
-  namespace: {{ .Release.Namespace }}
+  namespace: {{ $secretNamespace }}
   labels:
     {{- include "xr-rollout-controller.labels" . | nindent 4 }}
 roleRef:

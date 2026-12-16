@@ -228,7 +228,7 @@ func (s *PromotionPipelineSpec) DryRunChainEnabled() bool {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=xpromote
-// +kubebuilder:printcolumn:name="Clusters",type=integer,JSONPath=`.spec.clusters[*].name`
+// +kubebuilder:printcolumn:name="Clusters",type=string,JSONPath=`.spec.clusters[*].name`
 // +kubebuilder:printcolumn:name="Age",type=date,JSONPath=".metadata.creationTimestamp"
 
 // PromotionPipeline is the Schema for cross-cluster promotion order.

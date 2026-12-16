@@ -22,24 +22,18 @@ rules:
       - get
       - list
       - watch
+  {{- $mode := .Values.mode | default "local" }}
   - apiGroups:
       - xp.kanzifucius.io
     resources:
       - compositionrollouts
     verbs:
-      - create
-      - delete
       - get
       - list
-      - patch
-      - update
       - watch
-  - apiGroups:
-      - xp.kanzifucius.io
-    resources:
-      - compositionrollouts/finalizers
-    verbs:
-      - update
+      {{- if eq $mode "hub" }}
+      - patch
+      {{- end }}
   - apiGroups:
       - xp.kanzifucius.io
     resources:
@@ -56,7 +50,6 @@ rules:
       - get
       - patch
       - update
-  {{- $mode := .Values.mode | default "local" }}
   {{- if or (eq $mode "local") (eq $mode "hub") }}
   - apiGroups:
       - xp.kanzifucius.io
@@ -82,7 +75,7 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "xr-rollout-controller.serviceAccountName" . }}
     namespace: {{ .Release.Namespace }}
-{{- if or (eq $mode "local") (eq $mode "hub") }}
+{{- if eq $mode "local" }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
