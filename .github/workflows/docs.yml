@@ -31,6 +31,12 @@ on:
       - "requirements-docs.txt"
       - ".github/workflows/docs.yml"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Optional git tag to publish (e.g. v0.1.0-rc.9). Leave empty to publish docs version "dev".
+        type: string
+        required: false
+        default: ""
 
 concurrency:
   group: docs-${{ github.workflow }}-${{ github.ref }}
@@ -89,18 +95,26 @@ jobs:
       - name: Deploy with mike
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DISPATCH_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || '' }}
         run: |
           set -euo pipefail
 
           git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
+          docs_tag=
           if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            docs_tag="${GITHUB_REF_NAME}"
+          elif [[ -n "${DISPATCH_TAG}" ]]; then
+            docs_tag="${DISPATCH_TAG}"
+          fi
+
+          if [[ -n "${docs_tag}" ]]; then
             # shellcheck source=hack/release-tag.sh
             source hack/release-tag.sh
-            classify_release_tag "${GITHUB_REF_NAME}"
+            classify_release_tag "${docs_tag}"
             release_docs_alias
             VERSION="$(release_chart_version)"
-            echo "Docs tag ${GITHUB_REF_NAME} kind ${RELEASE_KIND} version ${VERSION} alias ${DOCS_ALIAS:-<unchanged>}"
+            echo "Docs tag ${docs_tag} kind ${RELEASE_KIND} version ${VERSION} alias ${DOCS_ALIAS:-<unchanged>}"
             if [[ -n "${DOCS_ALIAS}" ]]; then
               echo "Deploying release docs version ${VERSION} with alias ${DOCS_ALIAS}"
               mike deploy --push --update-aliases "${VERSION}" "${DOCS_ALIAS}"

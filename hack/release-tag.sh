@@ -181,6 +181,48 @@ release_docs_alias() {
   fi
 }
 
+# Resolve workflow_dispatch inputs into RELEASE_TAG and classify it.
+# kind must be release-candidate or stable. version is SemVer without the
+# leading v (0.1.0-rc.9 or 0.1.0). release-candidate requires a pre-release
+# classification; stable requires a stable classification.
+resolve_dispatch_release() {
+  local kind version tag
+
+  if [[ $# -ne 2 || -z "${1}" || -z "${2}" ]]; then
+    echo "::error::usage: resolve_dispatch_release <release-candidate|stable> <version-without-v>" >&2
+    return 1
+  fi
+  kind="${1}"
+  version="${2}"
+
+  if [[ "${version}" == v* ]]; then
+    echo "::error::version must not include a leading v (got ${version})" >&2
+    return 1
+  fi
+
+  tag="v${version}"
+  classify_release_tag "${tag}" || return 1
+
+  case "${kind}" in
+    release-candidate)
+      if [[ "${RELEASE_KIND}" != "prerelease" ]]; then
+        echo "::error::kind release-candidate needs a pre-release version (got ${tag}, classified ${RELEASE_KIND})" >&2
+        return 1
+      fi
+      ;;
+    stable)
+      if [[ "${RELEASE_KIND}" != "stable" ]]; then
+        echo "::error::kind stable needs a stable version (got ${tag}, classified ${RELEASE_KIND})" >&2
+        return 1
+      fi
+      ;;
+    *)
+      echo "::error::kind must be release-candidate or stable (got ${kind})" >&2
+      return 1
+      ;;
+  esac
+}
+
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
   set -euo pipefail
   if [[ $# -ne 1 ]]; then
