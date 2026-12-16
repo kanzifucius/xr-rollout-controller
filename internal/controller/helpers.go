@@ -18,10 +18,8 @@ package controller
 
 import (
 	"context"
-	"regexp"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -46,38 +44,9 @@ func (r *CompositionRolloutReconciler) patchXRRevision(ctx context.Context, cc c
 	patchBase.SetNamespace(u.GetNamespace())
 	patchBase.SetName(u.GetName())
 	xp.SetCompositionRevisionRef(patchBase, revName)
-	opts := []client.PatchOption{client.FieldOwner(r.FieldManager)}
-	if r.ForceOwnership {
-		opts = append(opts, client.ForceOwnership)
-	}
-	err := cc.client.Patch(ctx, patchBase, client.Apply, opts...)
-	if err == nil || r.ForceOwnership || !crossplaneRevisionConflict(err) {
-		return err
-	}
-	// Crossplane applies this field itself. Take it so a Manual rollout can
-	// change the revision. Any other manager still surfaces as PatchFailed.
-	opts = append(opts, client.ForceOwnership)
-	return cc.client.Patch(ctx, patchBase, client.Apply, opts...)
-}
-
-var conflictManagerPattern = regexp.MustCompile(`conflict with "([^"]+)"`)
-
-func crossplaneRevisionConflict(err error) bool {
-	if err == nil || !apierrors.IsConflict(err) {
-		return false
-	}
-	managers := conflictManagerPattern.FindAllStringSubmatch(err.Error(), -1)
-	if len(managers) == 0 {
-		return false
-	}
-	for _, match := range managers {
-		switch match[1] {
-		case "crossplane", "apiextensions.crossplane.io/composite":
-		default:
-			return false
-		}
-	}
-	return true
+	// Force is safe: the apply configuration holds only the revision ref, so it
+	// can take that one field from other managers and nothing else.
+	return cc.client.Patch(ctx, patchBase, client.Apply, client.FieldOwner(r.FieldManager), client.ForceOwnership)
 }
 
 func (r *CompositionRolloutReconciler) evaluateCanaryPatchState(

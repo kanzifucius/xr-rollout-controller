@@ -48,7 +48,6 @@ Controller flags (set on the Deployment):
 |------|---------|---------|
 | `--mode` | `local` | `local`, `remote`, or `hub`. See [Modes](#modes). |
 | `--environment` | `dev` | Selects `spec.promotion.environments[name]` (or defaultPolicy). Used in `local`. |
-| `--force-ownership` | `false` | Force SSA field ownership on XR revision refs |
 | `--metrics-aggregate-only` | `false` | Drop per-composition Prometheus labels |
 
 ## Install

@@ -82,7 +82,6 @@ func main() {
 	var secureMetrics bool
 	var enableHTTP2 bool
 	var environment string
-	var forceOwnership bool
 	var metricsAggregateOnly bool
 	var enableRollout bool
 	var promoterEnabled bool
@@ -106,7 +105,6 @@ func main() {
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
 	flag.StringVar(&environment, "environment", "dev", "Deployment environment name for promotion policy lookup.")
-	flag.BoolVar(&forceOwnership, "force-ownership", false, "Force field ownership on server-side apply patches to XRs.")
 	flag.BoolVar(&metricsAggregateOnly, "metrics-aggregate-only", false, "Drop per-composition metric labels.")
 	flag.BoolVar(&enableRollout, "enable-rollout", true,
 		"Run the per-cluster CompositionRollout controller. Ignored when --mode is remote or hub.")
@@ -261,7 +259,6 @@ func main() {
 			Dynamic:              dyn,
 			Recorder:             mgr.GetEventRecorderFor("xr-rollout-controller"),
 			Environment:          environment,
-			ForceOwnership:       forceOwnership,
 			MetricsAggregateOnly: metricsAggregateOnly,
 			Namespace:            notificationSecretNamespace(promoterSecretNamespace),
 			HTTPClient:           notify.NewClient(),
@@ -307,7 +304,6 @@ func main() {
 				Client:               mgr.GetClient(),
 				Scheme:               scheme,
 				Recorder:             mgr.GetEventRecorderFor("xr-rollout-controller"),
-				ForceOwnership:       forceOwnership,
 				MetricsAggregateOnly: metricsAggregateOnly,
 				FieldManager:         "xr-rollout-controller",
 				Namespace:            promoterSecretNamespace,

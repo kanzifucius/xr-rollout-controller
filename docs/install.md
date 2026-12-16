@@ -45,7 +45,6 @@ Private forks still need a token with `read:packages` and an image pull secret. 
 | `image.tag` | chart `appVersion` | Image tag. Release charts set `appVersion` to the git tag, for example `v1.2.3` |
 | `environment` | `dev` | Passed as `--environment`. This is the promotion key in local mode and on each remote spoke. Hub reads `xp.kanzifucius.io/environment` on the kubeconfig Secret instead. |
 | `mode` | `local` | `local` (default), `remote`, or `hub`. Remote and hub are alpha. |
-| `forceOwnership` | `false` | Force server-side apply ownership of the revision ref |
 | `metricsAggregateOnly` | `false` | Drop per-composition Prometheus labels |
 | `resources` | 10m/64Mi request, 500m/128Mi limit | Container resources |
 | `metrics.service.enabled` | `true` | Metrics Service on port 8443 |

@@ -34,7 +34,7 @@ Kind end-to-end is `make test-e2e` and needs a running kind cluster. It is not t
 ## Code map
 
 ```
-cmd/main.go                 # flags: --environment, --force-ownership, --metrics-aggregate-only
+cmd/main.go                 # flags: --environment, --metrics-aggregate-only
 api/v1alpha1/               # CompositionRollout types and generated deepcopy
 internal/controller/        # reconciler, watches, indexes, SSA patch
 internal/rollout/           # pure state machine, canary, health, waves, triggers

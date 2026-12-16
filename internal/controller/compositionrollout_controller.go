@@ -46,7 +46,6 @@ type CompositionRolloutReconciler struct {
 	Mapper   meta.RESTMapper
 
 	Environment          string
-	ForceOwnership       bool
 	MetricsAggregateOnly bool
 	FieldManager         string
 	// Namespace is the only namespace notification Secrets are read from.
