@@ -719,6 +719,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#controller-logs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Controller logs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#release-manifests" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1332,6 +1343,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#controller-logs" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Controller logs
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#release-manifests" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1473,6 +1495,10 @@
 <p>Approve and Resume triggers are rejected unless the caller is in the group <code>xp.kanzifucius.io:release-managers</code>. Set <code>admissionPolicy.enabled=false</code> to skip that policy.</p>
 <p>XR access is aggregated from ClusterRoles labelled <code>xp.kanzifucius.io/aggregate-to-rollout-controller=true</code>. The chart binds that aggregate ClusterRole to the controller ServiceAccount. <code>aggregationRule</code> is a top-level field on the ClusterRole.</p>
 <p>Helm installs CRDs from <code>crds/</code> on the first install and does not upgrade them. After a chart upgrade, apply the <code>compositionrollouts.crd.yaml</code> asset from the GitHub Release.</p>
+<h2 id="controller-logs">Controller logs<a class="headerlink" href="#controller-logs" title="Permanent link">&para;</a></h2>
+<p>The controller writes one structured Info line per meaningful transition: rollout started, canary selected, soak started, promotion started, each wave started, pause, abort, complete, and other phase changes. Every line carries <code>rollout</code>, <code>composition</code>, <code>cluster</code>, and <code>environment</code>, plus fleet counts such as <code>totalXRs</code>, <code>pendingXRs</code> / <code>upgradeCandidates</code>, <code>canaryXRs</code>, <code>updatedXRs</code>, <code>healthyXRs</code>, <code>unmanagedXRs</code>, and the target revision.</p>
+<p>Per-XR revision patches are Debug only (<code>V(1)</code>). Raise verbosity with the usual controller-runtime zap flags, for example <code>--zap-log-level=debug</code>, when you need each patch.</p>
+<p>Kubernetes Events on the CompositionRollout object remain the short human summary (<code>RolloutStarted</code>, <code>WaveStarted</code>, and so on). Use the pod logs when you want counts and revision detail in one place.</p>
 <h2 id="release-manifests">Release manifests<a class="headerlink" href="#release-manifests" title="Permanent link">&para;</a></h2>
 <p>Each GitHub Release also attaches <code>install.yaml</code> and <code>compositionrollouts.crd.yaml</code>. <code>install.yaml</code> includes the CRDs, RBAC, and the controller Deployment pinned to the release image. It does not set <code>--environment</code> (the binary default is <code>dev</code>) and it does not include the ValidatingAdmissionPolicy. Use the Helm chart when you need the environment flag and the policy.</p>
 <p><code>install.yaml</code> is built from <code>config/</code>. Prefer the Helm chart when you need <code>--environment</code> or the ValidatingAdmissionPolicy.</p>
