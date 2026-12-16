@@ -88,16 +88,20 @@ xr_rollout_xrs{composition="_all",rollout="prod/_all",state="unmanaged"} 3
 `
 	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 3
 `, "xr_rollout_canary_unhealthy")
+	payments.Spec.Compositions = payments.Spec.Compositions[1:]
+	SetRollout("prod", payments, true)
+	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 2
+`, "xr_rollout_canary_unhealthy")
 
 	// Moving an object to another cluster must also remove its old contribution.
 	SetRollout("acc", orders, true)
-	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 1
+	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 0
 xr_rollout_canary_unhealthy{composition="_all",rollout="acc/_all"} 2
 `, "xr_rollout_canary_unhealthy")
 
 	SetRollout("prod", orders, true)
 	DeleteRollout("orders")
-	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 1
+	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 0
 `, "xr_rollout_canary_unhealthy")
 	DeleteRollout("payments")
 	assertGauges(t, "")
@@ -142,6 +146,10 @@ func TestPromotionHopSnapshots(t *testing.T) {
 # TYPE xr_rollout_promotion_hops gauge
 `
 	SetPromotionHops("chain", hops, true)
+	for _, hop := range hops {
+		IncPromotionWrite("chain", hop.From, hop.To, hop.Composition, "Recorded", "AlreadyWritten", true)
+	}
+	defer promotionWrites.DeleteLabelValues("chain", "dev", "acc", aggregateAll, "Recorded", "AlreadyWritten")
 	assertGauges(t, header+`xr_rollout_promotion_hops{action="Wait",composition="_all",from="dev",pipeline="chain",reason="Pending",to="acc"} 2
 `)
 	hops[0].Action, hops[0].Reason = "Recorded", "AlreadyWritten"
@@ -153,6 +161,9 @@ func TestPromotionHopSnapshots(t *testing.T) {
 `)
 	DeletePipeline("chain")
 	assertGauges(t, "")
+	if got := testutil.ToFloat64(promotionWrites.WithLabelValues("chain", "dev", "acc", aggregateAll, "Recorded", "AlreadyWritten")); got != 2 {
+		t.Fatalf("aggregate promotion writes after deletion = %v, want 2", got)
+	}
 }
 
 func assertGauges(t *testing.T, want string, names ...string) {

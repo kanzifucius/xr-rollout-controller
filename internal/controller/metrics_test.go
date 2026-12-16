@@ -51,7 +51,7 @@ func TestRolloutGaugeLifecycle(t *testing.T) {
 			cr.Spec.Suspend = true
 			cr.Spec.Compositions = append(cr.Spec.Compositions, rolloutsv1alpha1.CompositionTarget{Name: "cache"})
 			if mode == ModeHub {
-				cr.Spec.Cluster = "acc"
+				cr.Spec.Cluster = "metrics-spoke"
 				// Last successful discovery predates the credential failure and spec edit.
 				cr.Status.GovernedCompositions = governedNames(cr.Spec.Compositions)
 			}
