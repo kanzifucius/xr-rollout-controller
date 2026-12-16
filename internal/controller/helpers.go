@@ -30,11 +30,50 @@ import (
 )
 
 func (r *CompositionRolloutReconciler) listRolloutsForComposition(ctx context.Context, cc clusterClients, compName string) ([]rolloutsv1alpha1.CompositionRollout, error) {
-	var list rolloutsv1alpha1.CompositionRolloutList
-	if err := cc.client.List(ctx, &list, client.MatchingFields{FieldIndexCompositionName: compName}); err != nil {
+	var indexed rolloutsv1alpha1.CompositionRolloutList
+	if err := cc.client.List(ctx, &indexed, client.MatchingFields{FieldIndexCompositionName: compName}); err != nil {
 		return nil, err
 	}
-	return list.Items, nil
+	byName := make(map[string]rolloutsv1alpha1.CompositionRollout, len(indexed.Items))
+	for i := range indexed.Items {
+		byName[indexed.Items[i].Name] = indexed.Items[i]
+	}
+
+	var all rolloutsv1alpha1.CompositionRolloutList
+	if err := cc.client.List(ctx, &all); err != nil {
+		return nil, err
+	}
+	group := ""
+	needGroup := false
+	for i := range all.Items {
+		if len(all.Items[i].Spec.APIGroups) > 0 {
+			needGroup = true
+			break
+		}
+	}
+	if needGroup {
+		comp, err := cc.dynamic.Resource(compositionGVR).Get(ctx, compName, metav1.GetOptions{})
+		if err == nil {
+			if ref, ok := compositionRefFromUnstructured(comp); ok {
+				group = ref.group
+			}
+		}
+	}
+	for i := range all.Items {
+		item := all.Items[i]
+		if _, ok := byName[item.Name]; ok {
+			continue
+		}
+		if claimsComposition(&item, compName, group) {
+			byName[item.Name] = item
+		}
+	}
+
+	out := make([]rolloutsv1alpha1.CompositionRollout, 0, len(byName))
+	for _, item := range byName {
+		out = append(out, item)
+	}
+	return out, nil
 }
 
 func (r *CompositionRolloutReconciler) patchXRRevision(ctx context.Context, cc clusterClients, u *unstructured.Unstructured, revName string) error {
@@ -243,6 +282,7 @@ func findCompositionState(status *rolloutsv1alpha1.CompositionRolloutStatus, nam
 }
 
 func overlapMessage(self *rolloutsv1alpha1.CompositionRollout, others []rolloutsv1alpha1.CompositionRollout, cluster string) string {
+	selfNames := claimedCompositionNames(self)
 	for i := range others {
 		other := &others[i]
 		if other.Name == self.Name {
@@ -251,21 +291,32 @@ func overlapMessage(self *rolloutsv1alpha1.CompositionRollout, others []rollouts
 		if cluster != "" && other.Spec.Cluster != cluster {
 			continue
 		}
-		if name, ok := compositionNamesOverlap(self.Spec.Compositions, other.Spec.Compositions); ok {
+		if name, ok := nameSetsOverlap(selfNames, claimedCompositionNames(other)); ok {
 			return "composition " + name + " is claimed by another CompositionRollout"
 		}
 	}
 	return ""
 }
 
-func compositionNamesOverlap(a, b []rolloutsv1alpha1.CompositionTarget) (string, bool) {
-	set := map[string]struct{}{}
-	for i := range a {
-		set[a[i].Name] = struct{}{}
+func claimedCompositionNames(cr *rolloutsv1alpha1.CompositionRollout) []string {
+	if len(cr.Status.GovernedCompositions) > 0 {
+		return cr.Status.GovernedCompositions
 	}
-	for i := range b {
-		if _, ok := set[b[i].Name]; ok {
-			return b[i].Name, true
+	return governedNames(cr.Spec.Compositions)
+}
+
+func compositionNamesOverlap(a, b []rolloutsv1alpha1.CompositionTarget) (string, bool) {
+	return nameSetsOverlap(governedNames(a), governedNames(b))
+}
+
+func nameSetsOverlap(a, b []string) (string, bool) {
+	set := map[string]struct{}{}
+	for _, name := range a {
+		set[name] = struct{}{}
+	}
+	for _, name := range b {
+		if _, ok := set[name]; ok {
+			return name, true
 		}
 	}
 	return "", false

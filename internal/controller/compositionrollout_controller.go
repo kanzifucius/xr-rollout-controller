@@ -94,14 +94,22 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		clearCredentialUnavailable(cr)
 	}
 
+	targets, err := r.resolveGovernedTargets(ctx, cc, cr)
+	if err != nil {
+		if credentialDenied(err) {
+			return r.writeExpandCredentialDenied(ctx, cc, cr, beforeRollouts, beforeStatus, err)
+		}
+		return ctrl.Result{}, err
+	}
+
 	overlap, message, err := r.detectOverlap(ctx, cc, cr)
 	if err != nil {
 		return ctrl.Result{}, err
 	}
 	if overlap {
 		cr.Status.ObservedGeneration = cr.Generation
-		for i := range cr.Spec.Compositions {
-			st := findCompositionState(&cr.Status, cr.Spec.Compositions[i].Name)
+		for i := range targets {
+			st := findCompositionState(&cr.Status, targets[i].Name)
 			st.Phase = rolloutsv1alpha1.PhasePaused
 			st.PauseReason = &rolloutsv1alpha1.PauseReason{
 				Reason:  rolloutsv1alpha1.PauseReasonOverlap,
@@ -118,8 +126,8 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 	}
 
 	if cr.Spec.Suspend {
-		for i := range cr.Spec.Compositions {
-			st := findCompositionState(&cr.Status, cr.Spec.Compositions[i].Name)
+		for i := range targets {
+			st := findCompositionState(&cr.Status, targets[i].Name)
 			st.Phase = rolloutsv1alpha1.PhasePaused
 			st.PauseReason = &rolloutsv1alpha1.PauseReason{
 				Reason:  rolloutsv1alpha1.PauseReasonSuspended,
@@ -129,8 +137,8 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 	}
 
 	minRequeue := periodicRequeue
-	for i := range cr.Spec.Compositions {
-		target := cr.Spec.Compositions[i]
+	for i := range targets {
+		target := targets[i]
 		state := findCompositionState(&cr.Status, target.Name)
 		if state.Phase == "" {
 			state.Phase = rolloutsv1alpha1.PhaseIdle

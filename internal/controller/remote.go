@@ -204,12 +204,7 @@ func (r *RemoteReconciler) requests(ctx context.Context, clientName, compName st
 }
 
 func compositionListed(cr *rolloutsv1alpha1.CompositionRollout, name string) bool {
-	for i := range cr.Spec.Compositions {
-		if cr.Spec.Compositions[i].Name == name {
-			return true
-		}
-	}
-	return false
+	return claimsComposition(cr, name, "")
 }
 
 // watchRemoteXRs registers a lazy XR watch on one engaged cluster.

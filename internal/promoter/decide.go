@@ -65,12 +65,14 @@ type ClusterView struct {
 	Found   bool
 	// Name is the CompositionRollout object name when the catalog key is not
 	// that name. Empty keeps the catalog key for the Start write.
-	Name               string
-	Spec               rolloutsv1alpha1.CompositionRolloutSpec
-	State              rolloutsv1alpha1.CompositionRolloutState
-	HasState           bool
-	LatestRevisionName string
-	RevisionPresent    bool
+	Name string
+	Spec rolloutsv1alpha1.CompositionRolloutSpec
+	// GovernedCompositions is status.governedCompositions (apiGroups expansion).
+	GovernedCompositions []string
+	State                rolloutsv1alpha1.CompositionRolloutState
+	HasState             bool
+	LatestRevisionName   string
+	RevisionPresent      bool
 	// Labels are the CompositionRollout labels. Fleet selectors use them.
 	Labels map[string]string
 }
@@ -167,7 +169,7 @@ func decideDestination(to ClusterView, composition, rev string, policy HopPolicy
 		d.Message = "next cluster rollout is a dry run"
 		return d
 	}
-	if !governs(to.Spec, composition) {
+	if !governs(to.Spec, to.GovernedCompositions, composition) {
 		d.Action = ActionBlocked
 		d.Reason = ReasonCompositionNotGoverned
 		return d
@@ -303,9 +305,14 @@ func predecessorAborted(v ClusterView) bool {
 	return v.State.AbortedRevision != "" && v.State.AbortedRevision == v.State.TargetRevision.Name
 }
 
-func governs(spec rolloutsv1alpha1.CompositionRolloutSpec, composition string) bool {
+func governs(spec rolloutsv1alpha1.CompositionRolloutSpec, governed []string, composition string) bool {
 	for i := range spec.Compositions {
 		if spec.Compositions[i].Name == composition {
+			return true
+		}
+	}
+	for _, name := range governed {
+		if name == composition {
 			return true
 		}
 	}

@@ -43,7 +43,13 @@ func viewComposition(ctx context.Context, cl client.Client, rolloutName, composi
 		}
 		return ClusterView{}, fmt.Errorf("get CompositionRollout %s: %w", rolloutName, err)
 	}
-	view := ClusterView{Engaged: true, Found: true, Spec: cr.Spec, Labels: cr.GetLabels()}
+	view := ClusterView{
+		Engaged:              true,
+		Found:                true,
+		Spec:                 cr.Spec,
+		GovernedCompositions: append([]string(nil), cr.Status.GovernedCompositions...),
+		Labels:               cr.GetLabels(),
+	}
 	for i := range cr.Status.Rollouts {
 		if cr.Status.Rollouts[i].Composition == composition {
 			view.State = cr.Status.Rollouts[i]
@@ -128,7 +134,7 @@ func countFleet(
 }
 
 func inPromotionFleet(view ClusterView, composition string, selector *metav1.LabelSelector) (bool, error) {
-	if !view.Found || !governs(view.Spec, composition) {
+	if !view.Found || !governs(view.Spec, view.GovernedCompositions, composition) {
 		return false, nil
 	}
 	return fleetSelectorMatches(selector, view.Labels)
