@@ -3,7 +3,7 @@ Copyright 2026 Ricardo Pinto.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
- You may obtain a copy of the License at
+You may obtain a copy of the License at
 
     http://www.apache.org/licenses/LICENSE-2.0
 
@@ -26,14 +26,14 @@ type HealthItem struct {
 	SyncedSince time.Time
 }
 
-// EvaluateSoak counts healthy canaries and fails when conditions flap false or
-// unhealthy count exceeds maxUnhealthy.
+// EvaluateSoak counts healthy canaries and fails when unhealthy count exceeds
+// maxUnhealthy. Items whose Ready or Synced transitioned after soakStart are
+// still stabilising and are not counted as healthy.
 func EvaluateSoak(items []HealthItem, soakStart time.Time, now time.Time, maxUnhealthy int32) (healthy, unhealthy int32, failed bool) {
 	_ = now
 	for _, item := range items {
 		if !item.ReadyTrue || !item.SyncedTrue {
 			unhealthy++
-			failed = true
 			continue
 		}
 
