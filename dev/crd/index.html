@@ -1543,6 +1543,10 @@
 <td><code>Restart</code> (default) abandons the current target for a newer revision. <code>Queue</code> finishes the current rollout first.</td>
 </tr>
 <tr>
+<td><code>ordering</code></td>
+<td><code>OwnerTree</code> (default) selects canary and wave <strong>roots</strong> from <code>ownerReferences</code> within this fleet. <code>Flat</code> selects individual XRs. See <a href="../canary/#fleet-ordering">Fleet ordering</a>.</td>
+</tr>
+<tr>
 <td><code>canary</code></td>
 <td>How the first subset is chosen. See <a href="../canary/">Canary, soak, and waves</a>.</td>
 </tr>

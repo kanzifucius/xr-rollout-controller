@@ -854,6 +854,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#fleet-ordering" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fleet ordering
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#canary-selection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1367,6 +1378,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#fleet-ordering" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fleet ordering
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#canary-selection" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1449,6 +1471,26 @@
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>                   Abort → Aborted → Idle (no rollback)
 </code></pre></div>
 <p><code>autoStart: true</code> (the default) enters <code>Canarying</code> when a newer revision appears. <code>onNewRevision: Restart</code> drops an in-flight target and starts again on the newest revision. <code>Queue</code> finishes the current rollout first.</p>
+<h2 id="fleet-ordering">Fleet ordering<a class="headerlink" href="#fleet-ordering" title="Permanent link">&para;</a></h2>
+<p><code>spec.ordering</code> is <code>OwnerTree</code> (default) or <code>Flat</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Ordering</th>
+<th>Unit of work</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>OwnerTree</code></td>
+<td>A <strong>root</strong> Manual XR whose <code>ownerReferences</code> do not point at another Manual XR in this <code>CompositionRollout</code> fleet. Canary <code>Count</code> / <code>Percent</code>, wave <code>batchSize</code>, and soak <code>maxUnhealthy</code> count roots. Selecting a root patches that XR and its fleet dependents (each to its own composition's target revision), parent first. Soak waits until the <strong>entire tree</strong> is Ready and Synced; unhealthy budget is still in roots. OwnerRefs outside this fleet are ignored, so those XRs are roots. A composition whose Manual XRs are all dependents of other compositions on the same object does not pause with <code>CanarySetEmpty</code>; it waits for parent trees to move them.</td>
+</tr>
+<tr>
+<td><code>Flat</code></td>
+<td>Individual XRs (legacy behaviour).</td>
+</tr>
+</tbody>
+</table>
 <h2 id="canary-selection">Canary selection<a class="headerlink" href="#canary-selection" title="Permanent link">&para;</a></h2>
 <p><code>spec.canary.strategy</code> is one of:</p>
 <table>
@@ -1461,20 +1503,20 @@
 <tbody>
 <tr>
 <td><code>LabelSelector</code></td>
-<td>The XRs that match <a href="#labelselector-strategy"><code>canary.labelSelector</code></a> are the canary set. An empty match pauses with <code>CanarySetEmpty</code>.</td>
+<td>The candidates that match <a href="#labelselector-strategy"><code>canary.labelSelector</code></a> are the canary set. An empty match pauses with <code>CanarySetEmpty</code>.</td>
 </tr>
 <tr>
 <td><code>Count</code></td>
-<td>A fixed number of XRs.</td>
+<td>A fixed number of candidates (XRs when <code>Flat</code>, roots when <code>OwnerTree</code>).</td>
 </tr>
 <tr>
 <td><code>Percent</code></td>
-<td>A percentage of the fleet, rounded up, minimum 1.</td>
+<td>A percentage of the candidate set, rounded up, minimum 1.</td>
 </tr>
 </tbody>
 </table>
 <p><code>Count</code> and <code>Percent</code> order candidates by a hash of the XR UID, with namespace and name as the tie-break, so the same XRs are chosen across restarts. <code>preferredNamespaces</code> draws from those namespaces first, in list order, and is ignored for <code>LabelSelector</code>. Those two strategies do not read <code>canary.labelSelector</code>.</p>
-<p>The chosen set is stored in <code>status.rollouts[].canary.selected</code> when canarying starts and is not recomputed for that rollout. A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside <code>xrSelector</code>) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with <code>CanarySetEmpty</code>.</p>
+<p>The chosen set is stored in <code>status.rollouts[].canary.selected</code> when canarying starts and is not recomputed for that rollout. Under <code>OwnerTree</code> that list is the frozen <strong>roots</strong>. A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside <code>xrSelector</code>) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with <code>CanarySetEmpty</code>.</p>
 <h2 id="labelselector-strategy">LabelSelector strategy<a class="headerlink" href="#labelselector-strategy" title="Permanent link">&para;</a></h2>
 <p><code>canary.labelSelector</code> is used only when <code>canary.strategy</code> is <code>LabelSelector</code>. It is the same standard selector as <a href="../crd/#which-xrs-a-composition-governs"><code>xrSelector.labelSelector</code></a>: <code>matchLabels</code> and <code>matchExpressions</code> are ANDed, and the operators are <code>In</code>, <code>NotIn</code>, <code>Exists</code>, and <code>DoesNotExist</code>.</p>
 <p>The governed XRs that match become the canary set. <code>preferredNamespaces</code> is ignored. Leaving <code>labelSelector</code> unset, or setting an empty selector, matches every governed XR. A selector that matches nobody pauses the rollout with <code>CanarySetEmpty</code>.</p>
@@ -1490,10 +1532,10 @@
 <p>Canaries are patched with server-side apply, field manager <code>xr-rollout-controller</code>, changing only <code>spec.crossplane.compositionRevisionRef.name</code>. The apply is forced, so the controller takes ownership of that field from any other manager, including Crossplane. It never forces any other field.</p>
 <p>A dry run records those patches in <code>status.rollouts[].dryRun.wouldUpdate</code> and does not apply them. See <a href="../dry-run/">Dry run</a>.</p>
 <h2 id="soak">Soak<a class="headerlink" href="#soak" title="Permanent link">&para;</a></h2>
-<p><code>spec.soak.duration</code> (default <code>30m</code>) is how long every canary must hold <code>Ready=True</code> and <code>Synced=True</code>. Health means the conditions are currently <code>True</code> and their <code>lastTransitionTime</code> is at or before the soak start, so a flip to <code>False</code> during the window fails that XR even if it recovers.</p>
-<p><code>maxUnhealthy</code> (default <code>0</code>) is how many unhealthy canaries are tolerated. <code>stabilisationTimeout</code> (default <code>30m</code>) bounds how long the controller waits for canaries to become healthy the first time. Exceeding either pauses the rollout. Already-updated XRs stay on the new revision.</p>
+<p><code>spec.soak.duration</code> (default <code>30m</code>) is how long every canary must hold <code>Ready=True</code> and <code>Synced=True</code>. Health means the conditions are currently <code>True</code> and their <code>lastTransitionTime</code> is at or before the soak start, so a flip to <code>False</code> during the window fails that XR even if it recovers. Under <code>OwnerTree</code>, each canary root is healthy only when every Manual member of its tree is Ready and Synced and stable.</p>
+<p><code>maxUnhealthy</code> (default <code>0</code>) is how many unhealthy canaries (roots under <code>OwnerTree</code>) are tolerated. <code>stabilisationTimeout</code> (default <code>30m</code>) bounds how long the controller waits for canaries to become healthy the first time. Exceeding either pauses the rollout. Already-updated XRs stay on the new revision.</p>
 <h2 id="waves">Waves<a class="headerlink" href="#waves" title="Permanent link">&para;</a></h2>
-<p>After the gate, the remainder moves in waves. <code>waves.batchSize</code> is an integer or a percentage string such as <code>"10%"</code>. <code>maxConcurrentUpdates</code> (default 20) caps in-flight patches. <code>waveSoak</code> (default <code>5m</code>) is the health hold between waves, with its own <code>maxUnhealthy</code> (default <code>0</code>).</p>
+<p>After the gate, the remainder moves in waves. <code>waves.batchSize</code> is an integer or a percentage string such as <code>"10%"</code> of remaining candidates (XRs or roots). <code>maxConcurrentUpdates</code> (default 20) caps in-flight patches. <code>waveSoak</code> (default <code>5m</code>) is the health hold between waves, with its own <code>maxUnhealthy</code> (default <code>0</code>).</p>
 <p>A failed wave pauses with <code>WaveUnhealthy</code>. The last wave must also pass its full health hold. <code>wave.total</code> is an estimate: if pending XRs leave the governed fleet, the controller finishes once the remaining XRs are on target and healthy. It records the actual wave count on completion.</p>
 <p>If every XR is a canary (including a fleet of one), the canary soak and promotion gate still apply. The controller rechecks health after the gate and finishes without starting an empty wave. A live rollout enters <code>Completed</code>, then <code>Idle</code>. A dry run counts simulated updates and goes straight to <code>Idle</code>, recording only <code>dryRun.completedAt</code>.</p>
 <h2 id="pause">Pause<a class="headerlink" href="#pause" title="Permanent link">&para;</a></h2>
