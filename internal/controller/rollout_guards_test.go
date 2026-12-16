@@ -115,3 +115,99 @@ func TestMissingTargetDoesNotPatch(t *testing.T) {
 		})
 	}
 }
+
+func TestPromotionCompletesFromLiveFleet(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name   string
+		dry    bool
+		shrunk bool
+	}{
+		{"one canary", false, false},
+		{"one simulated canary", true, false},
+		{"remaining waves withdrawn", false, true},
+		{"remaining simulated waves withdrawn", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cr := &rolloutsv1alpha1.CompositionRollout{ObjectMeta: metav1.ObjectMeta{Name: "completion"}}
+			cr.Spec.DryRun = &tc.dry
+			cr.Spec.Canary = rolloutsv1alpha1.CanarySpec{Strategy: rolloutsv1alpha1.CanaryStrategyCount, Count: int32Ptr(1)}
+			cr.Spec.Promotion.DefaultPolicy = rolloutsv1alpha1.PromotionAutoPromote
+			cr.Spec.Waves.WaveSoak.Duration = time.Minute
+			xr := fleetXR("canary", "new")
+			if tc.dry {
+				xp.SetCompositionRevisionRef(xr, "old")
+			}
+			r := fleetReconciler("new", xr)
+			state := &rolloutsv1alpha1.CompositionRolloutState{Composition: "db", Phase: rolloutsv1alpha1.PhaseIdle}
+			step := func() {
+				r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state)
+			}
+			for _, phase := range []rolloutsv1alpha1.RolloutPhase{
+				rolloutsv1alpha1.PhaseCanarying, rolloutsv1alpha1.PhaseSoaking, rolloutsv1alpha1.PhasePromoting,
+			} {
+				step()
+				if state.Phase != phase {
+					t.Fatalf("wanted %s before completion, got %#v", phase, state)
+				}
+			}
+			if tc.shrunk {
+				end := metav1.NewTime(time.Now().Add(30 * time.Second))
+				state.Wave = rolloutsv1alpha1.WaveStatus{Current: 1, Total: 3, WaveEndsAt: &end}
+				step()
+				if state.Phase != rolloutsv1alpha1.PhasePromoting || state.CompletedAt != nil || (tc.dry && state.DryRun.CompletedAt != nil) {
+					t.Fatalf("completed before final wave soak: %#v", state)
+				}
+				end = metav1.NewTime(time.Now().Add(-time.Second))
+			}
+			step()
+			if state.Wave.Current != state.Wave.Total {
+				t.Fatalf("stale wave estimate: %#v", state.Wave)
+			}
+			if tc.dry {
+				if state.Phase != rolloutsv1alpha1.PhaseIdle || state.CompletedAt != nil || state.DryRun.CompletedAt == nil ||
+					len(state.Simulation()) != 1 || state.UpdatedXRs != 0 {
+					t.Fatalf("simulated completion = %#v", state)
+				}
+			} else if state.Phase != rolloutsv1alpha1.PhaseCompleted || state.CompletedAt == nil || state.UpdatedXRs != 1 {
+				t.Fatalf("completion = %#v", state)
+			}
+		})
+	}
+}
+
+func TestPromotionChecksHealthBeforeCompletion(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		wave bool
+	}{
+		{"unhealthy after approval with no waves", false},
+		{"recovered during final wave", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			cr := &rolloutsv1alpha1.CompositionRollout{}
+			cr.Spec.Waves.WaveSoak.Duration = time.Minute
+			state := &rolloutsv1alpha1.CompositionRolloutState{
+				Composition: "db", Phase: rolloutsv1alpha1.PhasePromoting, TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "new"},
+				Canary: rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "team", Name: "canary"}}},
+			}
+			xr := fleetXR("canary", "new")
+			if tc.wave {
+				end := metav1.NewTime(time.Now().Add(-time.Second))
+				state.Wave = rolloutsv1alpha1.WaveStatus{Current: 1, Total: 1, WaveEndsAt: &end}
+				setXRConditions(xr, "True", time.Now().Add(-30*time.Second), "True", time.Now().Add(-time.Hour))
+			} else {
+				setReadySynced(xr, false, true)
+			}
+			r := fleetReconciler("new", xr)
+			r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state)
+			if state.Phase != rolloutsv1alpha1.PhasePaused || state.CompletedAt != nil || state.PauseReason == nil ||
+				state.PauseReason.Reason != rolloutsv1alpha1.PauseReasonWaveUnhealthy {
+				t.Fatalf("unhealthy completion = %#v", state)
+			}
+		})
+	}
+}

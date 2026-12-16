@@ -168,7 +168,7 @@ func (r *CompositionRolloutReconciler) evaluateHealth(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	managed []unstructured.Unstructured,
 	targetRev string,
-) (canaryHealthy bool, soakPassed bool, soakFailed bool, waveFailed bool) {
+) (soakPassed, soakFailed, waveFailed, wavesComplete bool) {
 	now := time.Now()
 	canarySet := canaryKeySet(state.Canary.Selected)
 
@@ -184,10 +184,9 @@ func (r *CompositionRolloutReconciler) evaluateHealth(
 
 	if state.SoakEndsAt != nil && state.Phase == rolloutsv1alpha1.PhaseSoaking {
 		soakStart := state.SoakEndsAt.Time.Add(-cr.Spec.Soak.Duration.Duration)
-		healthy, unhealthy, failed := rollout.EvaluateSoak(items, soakStart, now, cr.Spec.Soak.MaxUnhealthy)
+		healthy, unhealthy, failed := rollout.EvaluateSoak(items, soakStart, cr.Spec.Soak.MaxUnhealthy)
 		state.Canary.Healthy = healthy
 		state.Canary.Unhealthy = unhealthy
-		canaryHealthy = !failed && unhealthy == 0
 		soakFailed = failed
 		if !now.Before(state.SoakEndsAt.Time) && !failed {
 			// Require canaries (within MaxUnhealthy tolerance) to have remained
@@ -200,7 +199,7 @@ func (r *CompositionRolloutReconciler) evaluateHealth(
 		}
 	}
 
-	if state.Phase == rolloutsv1alpha1.PhasePromoting && state.Wave.WaveEndsAt != nil {
+	if state.Phase == rolloutsv1alpha1.PhasePromoting {
 		waveItems := make([]rollout.HealthItem, 0, len(managed))
 		for i := range managed {
 			u := &managed[i]
@@ -213,11 +212,22 @@ func (r *CompositionRolloutReconciler) evaluateHealth(
 			}
 			waveItems = append(waveItems, healthItemForXR(u))
 		}
-		waveStart := state.Wave.WaveEndsAt.Time.Add(-cr.Spec.Waves.WaveSoak.Duration)
-		_, unhealthy, failed := rollout.EvaluateSoak(waveItems, waveStart, now, cr.Spec.Waves.MaxUnhealthy)
-		waveFailed = failed || unhealthy > cr.Spec.Waves.MaxUnhealthy
+		// The original wave estimate is not a completion gate: the live
+		// remainder may have shrunk, or every XR may have been a canary.
+		allUpdated := len(waveItems) > 0 && len(waveItems) == len(managed)
+		if end := state.Wave.WaveEndsAt; end != nil {
+			start := end.Time.Add(-cr.Spec.Waves.WaveSoak.Duration)
+			healthy, _, failed := rollout.EvaluateSoak(waveItems, start, cr.Spec.Waves.MaxUnhealthy)
+			elapsed := !now.Before(end.Time)
+			waveFailed = failed || (elapsed && int32(len(waveItems))-healthy > cr.Spec.Waves.MaxUnhealthy)
+			wavesComplete = allUpdated && elapsed && !waveFailed
+		} else if allUpdated {
+			// No wave started. Recheck live health after the approval gate.
+			waveFailed = int32(len(managed))-state.HealthyXRs > cr.Spec.Waves.MaxUnhealthy
+			wavesComplete = !waveFailed
+		}
 	}
-	return canaryHealthy, soakPassed, soakFailed, waveFailed
+	return soakPassed, soakFailed, waveFailed, wavesComplete
 }
 
 func phaseTracksTargetRevision(phase rolloutsv1alpha1.RolloutPhase) bool {

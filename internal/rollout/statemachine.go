@@ -31,7 +31,6 @@ type Input struct {
 	TargetRevisionNumber  int64
 	AbortedRevision       string
 	CanaryAllPatched      bool
-	CanaryHealthy         bool
 	CanaryFailed          bool
 	SoakPassed            bool
 	SoakFailed            bool

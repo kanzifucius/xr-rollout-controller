@@ -196,7 +196,7 @@ func TestEvaluateHealthSoakDetectsMidWindowFlapAndIgnoresPendingInWaves(t *testi
 	xp.SetCompositionRevisionRef(&c1, "rev-2")
 	setXRConditions(&c1, "True", now.Add(-2*time.Minute), "True", now.Add(-time.Hour))
 
-	_, soakPassed, soakFailed, _ := r.evaluateHealth(soakState, cr, []unstructured.Unstructured{c1}, "rev-2")
+	soakPassed, soakFailed, _, _ := r.evaluateHealth(soakState, cr, []unstructured.Unstructured{c1}, "rev-2")
 	if soakPassed || !soakFailed {
 		t.Fatalf("mid-soak flap: soakPassed=%v soakFailed=%v, want false, true", soakPassed, soakFailed)
 	}
@@ -215,9 +215,9 @@ func TestEvaluateHealthSoakDetectsMidWindowFlapAndIgnoresPendingInWaves(t *testi
 	xp.SetCompositionRevisionRef(&pendingXR, "rev-1")
 	setXRConditions(&pendingXR, "False", now.Add(-time.Minute), "False", now.Add(-time.Minute))
 
-	_, _, _, waveFailed := r.evaluateHealth(waveState, cr, []unstructured.Unstructured{updatedXR, pendingXR}, "rev-2")
-	if waveFailed {
-		t.Fatal("waveFailed should ignore untouched pending XRs on rev-1")
+	_, _, waveFailed, complete := r.evaluateHealth(waveState, cr, []unstructured.Unstructured{updatedXR, pendingXR}, "rev-2")
+	if waveFailed || complete {
+		t.Fatalf("pending XRs on rev-1: waveFailed=%t complete=%t", waveFailed, complete)
 	}
 }
 

@@ -29,8 +29,7 @@ type HealthItem struct {
 // EvaluateSoak counts healthy canaries and fails when unhealthy count exceeds
 // maxUnhealthy. Items whose Ready or Synced transitioned after soakStart are
 // still stabilising and are not counted as healthy.
-func EvaluateSoak(items []HealthItem, soakStart time.Time, now time.Time, maxUnhealthy int32) (healthy, unhealthy int32, failed bool) {
-	_ = now
+func EvaluateSoak(items []HealthItem, soakStart time.Time, maxUnhealthy int32) (healthy, unhealthy int32, failed bool) {
 	for _, item := range items {
 		if !item.ReadyTrue || !item.SyncedTrue {
 			unhealthy++

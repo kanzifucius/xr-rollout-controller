@@ -152,12 +152,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	}
 
 	in.CanaryAllPatched, in.CanaryFailed = r.evaluateCanaryPatchState(ctx, cr, target, state, managed, activeRev)
-	in.CanaryHealthy, in.SoakPassed, in.SoakFailed, in.WaveFailed = r.evaluateHealth(state, cr, managed, activeRev)
-
-	virtualPending := simulatedPending(pending, state.Simulation(), activeRev, cr.Spec.DryRunEnabled())
-	if state.Phase == rolloutsv1alpha1.PhasePromoting {
-		in.WavesComplete = len(virtualPending) == 0 && state.Wave.Current >= state.Wave.Total && state.Wave.Total > 0
-	}
+	in.SoakPassed, in.SoakFailed, in.WaveFailed, in.WavesComplete = r.evaluateHealth(state, cr, managed, activeRev)
 
 	out := rollout.Transition(in)
 
@@ -187,6 +182,9 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	managed, pending []unstructured.Unstructured,
 	latest revisionRecord,
 ) error {
+	if out.MarkCompleted {
+		state.Wave.Total = state.Wave.Current
+	}
 	out, dryCompleted := rollout.SuppressDryRunCompletion(out, cr.Spec.DryRunEnabled())
 
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
