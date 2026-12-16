@@ -57,7 +57,9 @@ A dry run records those patches in `status.rollouts[].dryRun.wouldUpdate` and do
 
 After the gate, the remainder moves in waves. `waves.batchSize` is an integer or a percentage string such as `"10%"`. `maxConcurrentUpdates` (default 20) caps in-flight patches. `waveSoak` (default `5m`) is the health hold between waves, with its own `maxUnhealthy` (default `0`).
 
-A failed wave pauses with `WaveUnhealthy`. When every wave is healthy the phase becomes `Completed`, then `Idle`.
+A failed wave pauses with `WaveUnhealthy`. The last wave must also pass its full health hold. `wave.total` is an estimate: if pending XRs leave the governed fleet, the controller finishes once the remaining XRs are on target and healthy. It records the actual wave count on completion.
+
+If every XR is a canary (including a fleet of one), the canary soak and promotion gate still apply. The controller rechecks health after the gate and finishes without starting an empty wave. A live rollout enters `Completed`, then `Idle`. A dry run counts simulated updates and goes straight to `Idle`, recording only `dryRun.completedAt`.
 
 ## Pause
 

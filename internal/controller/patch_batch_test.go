@@ -62,7 +62,8 @@ func TestPatchCanariesContinuesAfterFailure(t *testing.T) {
 		},
 	}
 	managed := []unstructured.Unstructured{*manualXR("ns", "a", "old"), *manualXR("ns", "b", "old")}
-	if err := r.patchCanaries(context.Background(), cc, cr, target, state, managed, "rev-2"); err != nil {
+	fleet := observeFleet(managed, state, "rev-2", false)
+	if err := r.patchCanaries(context.Background(), cc, cr, target, state, fleet.byKey, "rev-2"); err != nil {
 		t.Fatalf("patchCanaries: %v", err)
 	}
 	if len(failing.patched) != 2 {

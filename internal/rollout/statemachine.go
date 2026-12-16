@@ -31,7 +31,6 @@ type Input struct {
 	TargetRevisionNumber  int64
 	AbortedRevision       string
 	CanaryAllPatched      bool
-	CanaryHealthy         bool
 	CanaryFailed          bool
 	SoakPassed            bool
 	SoakFailed            bool
@@ -79,6 +78,14 @@ func Transition(in Input) Output {
 
 	if in.Trigger != nil {
 		if handled, trigOut := applyTrigger(in); handled {
+			// Even a stale trigger can leave a patching phase active. Abort
+			// needs no target, and Start binds a fresh one from the live list.
+			if in.TargetRevisionMissing && !trigOut.StartRollout && isMidRollout(trigOut.Phase) {
+				paused := targetRevisionGoneOutput(in)
+				paused.AcknowledgeTrigger = true
+				paused.TriggerOutcome = TriggerOutcomeStale
+				return paused
+			}
 			return trigOut
 		}
 	}
@@ -162,13 +169,17 @@ func pauseReasonStabilisationTimeout() *rolloutsv1alpha1.PauseReason {
 }
 
 func targetRevisionGoneOutput(in Input) Output {
+	previous := in.Phase
+	if previous == rolloutsv1alpha1.PhasePaused {
+		previous = in.PhaseBeforePause
+	}
 	return Output{
 		Phase: rolloutsv1alpha1.PhasePaused,
 		PauseReason: &rolloutsv1alpha1.PauseReason{
 			Reason:  rolloutsv1alpha1.PauseReasonTargetRevisionGone,
 			Message: "target composition revision no longer exists",
 		},
-		PhaseBeforePause: in.Phase,
+		PhaseBeforePause: previous,
 	}
 }
 

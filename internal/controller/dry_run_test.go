@@ -98,7 +98,8 @@ func TestPatchCanariesDryRunLeavesTheXRUntouched(t *testing.T) {
 	_ = unstructured.SetNestedField(xr.Object, "Manual", "spec", "crossplane", "compositionUpdatePolicy")
 
 	managed := []unstructured.Unstructured{*xr}
-	err := r.patchCanaries(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, managed, "rev-new")
+	fleet := observeFleet(managed, state, "rev-new", true)
+	err := r.patchCanaries(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, fleet.byKey, "rev-new")
 	if err != nil {
 		t.Fatalf("patchCanaries: %v", err)
 	}
@@ -127,18 +128,18 @@ func TestSimulatedPendingIgnoresTheLogWhenDryRunIsOff(t *testing.T) {
 	log := []rolloutsv1alpha1.DryRunUpdate{{
 		Namespace: "payments", Name: "a", Revision: "rev-new", Stage: rolloutsv1alpha1.DryRunStageCanary,
 	}}
-	if got := simulatedPending(pending, log, "rev-new", false); len(got) != 2 {
+	state := &rolloutsv1alpha1.CompositionRolloutState{DryRun: &rolloutsv1alpha1.DryRunStatus{WouldUpdate: log}}
+	if got := observeFleet(pending, state, "rev-new", false).pendingWave; len(got) != 2 {
 		t.Fatalf("live pending = %d, want 2", len(got))
 	}
-	got := simulatedPending(pending, log, "rev-new", true)
-	if len(got) != 1 || got[0].GetName() != "b" {
-		t.Fatalf("virtual pending = %v", namesOf(got))
+	got := observeFleet(pending, state, "rev-new", true).pendingWave
+	if len(got) != 1 || got[0].Name != "b" {
+		t.Fatalf("virtual pending = %v", got)
 	}
 }
 
 func TestEvaluateCanaryPatchStateTreatsSimulationAsPatched(t *testing.T) {
 	t.Parallel()
-	r := &CompositionRolloutReconciler{}
 	on := true
 	cr := &rolloutsv1alpha1.CompositionRollout{}
 	cr.Spec.DryRun = &on
@@ -162,9 +163,9 @@ func TestEvaluateCanaryPatchStateTreatsSimulationAsPatched(t *testing.T) {
 		map[string]interface{}{"type": "Synced", "status": "True", "lastTransitionTime": readySince},
 	}, "status", "conditions")
 
-	allPatched, failed := r.evaluateCanaryPatchState(context.Background(), cr, rolloutsv1alpha1.CompositionTarget{}, state, managed, "rev-new")
-	if !allPatched || failed {
-		t.Fatalf("dry run patched=%v failed=%v", allPatched, failed)
+	in := observedHealth(cr, state, managed, "rev-new")
+	if !in.CanaryAllPatched || in.CanaryFailed {
+		t.Fatalf("dry run patched=%v failed=%v", in.CanaryAllPatched, in.CanaryFailed)
 	}
 	if xp.GetCompositionRevisionRef(&managed[0]) != "rev-old" {
 		t.Fatalf("evaluation wrote the ref: %s", xp.GetCompositionRevisionRef(&managed[0]))
@@ -172,9 +173,9 @@ func TestEvaluateCanaryPatchStateTreatsSimulationAsPatched(t *testing.T) {
 
 	off := false
 	cr.Spec.DryRun = &off
-	allPatched, failed = r.evaluateCanaryPatchState(context.Background(), cr, rolloutsv1alpha1.CompositionTarget{}, state, managed, "rev-new")
-	if allPatched || failed {
-		t.Fatalf("real evaluation treated the log as a patch (patched=%v failed=%v)", allPatched, failed)
+	in = observedHealth(cr, state, managed, "rev-new")
+	if in.CanaryAllPatched || in.CanaryFailed {
+		t.Fatalf("real evaluation treated the log as a patch (patched=%v failed=%v)", in.CanaryAllPatched, in.CanaryFailed)
 	}
 }
 
@@ -243,7 +244,7 @@ func TestApplyTransitionDryRunCompletionDoesNotPublishCompleted(t *testing.T) {
 		DryRun:         &rolloutsv1alpha1.DryRunStatus{Active: true},
 	}
 	out := rollout.Output{Phase: rolloutsv1alpha1.PhaseCompleted, MarkCompleted: true}
-	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, nil, nil, nil, revisionRecord{name: "rev-9", revision: 9})
+	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, nil, fleetSnapshot{}, revisionRecord{name: "rev-9", revision: 9})
 	if err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
@@ -278,7 +279,7 @@ func TestAbortKeepsTheDryRunLogAndDoesNotNeedAClient(t *testing.T) {
 		AcknowledgeTrigger: true,
 		TriggerOutcome:     rollout.TriggerOutcomeApplied,
 	}
-	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, trigger, nil, nil, revisionRecord{})
+	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, trigger, fleetSnapshot{}, revisionRecord{})
 	if err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
@@ -295,12 +296,4 @@ func xrNamed(namespace, name string) unstructured.Unstructured {
 	u.SetNamespace(namespace)
 	u.SetName(name)
 	return u
-}
-
-func namesOf(items []unstructured.Unstructured) []string {
-	out := make([]string, 0, len(items))
-	for i := range items {
-		out = append(out, items[i].GetName())
-	}
-	return out
 }

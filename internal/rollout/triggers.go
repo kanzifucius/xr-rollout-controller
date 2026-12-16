@@ -95,5 +95,5 @@ func TriggerMatchesRevision(t *rolloutsv1alpha1.RolloutTrigger, revision string)
 	if t.Action == rolloutsv1alpha1.TriggerStart {
 		return t.Revision == "" || t.Revision == revision
 	}
-	return t.Revision == revision
+	return revision != "" && t.Revision == revision
 }

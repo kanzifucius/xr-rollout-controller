@@ -62,9 +62,6 @@ func (r *CompositionRolloutReconciler) listCompositionRevisions(ctx context.Cont
 			best = revisionRecord{name: name, revision: revNum}
 		}
 	}
-	if best.name == "" {
-		return revisionRecord{}, fmt.Errorf("no composition revisions for %q", compositionName)
-	}
 	best.revisions = revByName
 	return best, nil
 }

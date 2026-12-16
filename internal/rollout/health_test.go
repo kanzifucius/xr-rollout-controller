@@ -31,7 +31,7 @@ func TestEvaluateSoakHealthyStable(t *testing.T) {
 		{ReadyTrue: true, SyncedTrue: true, ReadySince: before, SyncedSince: before},
 	}
 
-	healthy, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Hour), 0)
+	healthy, unhealthy, failed := EvaluateSoak(items, soakStart, 0)
 	if failed || unhealthy != 0 || healthy != 2 {
 		t.Fatalf("got healthy=%d unhealthy=%d failed=%v", healthy, unhealthy, failed)
 	}
@@ -46,7 +46,7 @@ func TestEvaluateSoakMidSoakFlipFails(t *testing.T) {
 		{ReadyTrue: false, SyncedTrue: true, ReadySince: before, SyncedSince: before},
 	}
 
-	_, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Minute), 0)
+	_, unhealthy, failed := EvaluateSoak(items, soakStart, 0)
 	if !failed || unhealthy != 1 {
 		t.Fatalf("expected flap failure, got unhealthy=%d failed=%v", unhealthy, failed)
 	}
@@ -62,7 +62,7 @@ func TestEvaluateSoakWithinMaxUnhealthyDoesNotFail(t *testing.T) {
 		{ReadyTrue: false, SyncedTrue: true, ReadySince: before, SyncedSince: before},
 	}
 
-	healthy, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Minute), 1)
+	healthy, unhealthy, failed := EvaluateSoak(items, soakStart, 1)
 	if failed || healthy != 1 || unhealthy != 1 {
 		t.Fatalf("expected tolerance within maxUnhealthy=1, got healthy=%d unhealthy=%d failed=%v", healthy, unhealthy, failed)
 	}
@@ -77,7 +77,7 @@ func TestEvaluateSoakNotYetStableCountsUnhealthy(t *testing.T) {
 		{ReadyTrue: true, SyncedTrue: true, ReadySince: after, SyncedSince: after},
 	}
 
-	healthy, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Hour), 0)
+	healthy, unhealthy, failed := EvaluateSoak(items, soakStart, 0)
 	if failed || healthy != 0 || unhealthy != 0 {
 		t.Fatalf("expected stabilizing (not yet healthy), got healthy=%d unhealthy=%d failed=%v", healthy, unhealthy, failed)
 	}
@@ -93,7 +93,7 @@ func TestEvaluateSoakMaxUnhealthy(t *testing.T) {
 		{ReadyTrue: false, SyncedTrue: true, ReadySince: before, SyncedSince: before},
 	}
 
-	_, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Hour), 1)
+	_, unhealthy, failed := EvaluateSoak(items, soakStart, 1)
 	if !failed || unhealthy != 2 {
 		t.Fatalf("expected failed when unhealthy exceeds maxUnhealthy, got unhealthy=%d failed=%v", unhealthy, failed)
 	}

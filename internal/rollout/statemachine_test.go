@@ -296,6 +296,41 @@ func TestTransitionTargetRevisionMissing(t *testing.T) {
 	}
 }
 
+func TestMissingTargetGuardsTriggerResult(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		phase    rolloutsv1alpha1.RolloutPhase
+		previous rolloutsv1alpha1.RolloutPhase
+		action   rolloutsv1alpha1.TriggerAction
+		revision string
+	}{
+		{"approve", rolloutsv1alpha1.PhaseAwaitingApproval, "", rolloutsv1alpha1.TriggerApprove, "gone"},
+		{"resume wave", rolloutsv1alpha1.PhasePaused, rolloutsv1alpha1.PhasePromoting, rolloutsv1alpha1.TriggerResume, "gone"},
+		{"resume canary", rolloutsv1alpha1.PhasePaused, rolloutsv1alpha1.PhaseCanarying, rolloutsv1alpha1.TriggerResume, "gone"},
+		{"stale abort", rolloutsv1alpha1.PhaseAwaitingApproval, "", rolloutsv1alpha1.TriggerAbort, "older"},
+		{"stale start", rolloutsv1alpha1.PhaseCanarying, "", rolloutsv1alpha1.TriggerStart, ""},
+		{"stale approve", rolloutsv1alpha1.PhasePromoting, "", rolloutsv1alpha1.TriggerApprove, "older"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out := Transition(Input{
+				Phase: tc.phase, PhaseBeforePause: tc.previous, TargetRevisionName: "gone", TargetRevisionMissing: true,
+				Trigger: &rolloutsv1alpha1.RolloutTrigger{Action: tc.action, Revision: tc.revision},
+			})
+			wantPrevious := tc.previous
+			if wantPrevious == "" {
+				wantPrevious = tc.phase
+			}
+			if out.Phase != rolloutsv1alpha1.PhasePaused || out.PauseReason == nil ||
+				out.PauseReason.Reason != rolloutsv1alpha1.PauseReasonTargetRevisionGone || out.PhaseBeforePause != wantPrevious ||
+				out.StartRollout || out.EnterPromoting || !out.AcknowledgeTrigger || out.TriggerOutcome != TriggerOutcomeStale {
+				t.Fatalf("missing target decision = %#v", out)
+			}
+		})
+	}
+}
+
 func TestTransitionTerminalToIdle(t *testing.T) {
 	t.Parallel()
 	aborted := Transition(Input{Phase: rolloutsv1alpha1.PhaseAborted})

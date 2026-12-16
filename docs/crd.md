@@ -153,7 +153,9 @@ The repository sample is [`config/samples/rollouts_v1alpha1_compositionrollout.y
 
 ## Status
 
-Top-level conditions aggregate every composition: `Progressing`, `AwaitingApproval`, `Paused`, and `Succeeded`.
+Top-level conditions aggregate the currently governed compositions: `Progressing`, `AwaitingApproval`, `Paused`, and `Succeeded`.
+
+When a successful discovery or spec change removes a composition, the controller drops its rollout and notification misses, even if no targets remain. A failed discovery keeps the previous set. Only consumed triggers survive withdrawal, under `status.retiredTriggers[composition]`. If that composition returns, the controller moves its acknowledgements back into the new rollout without replaying the actions or sending duplicate `Trigger` notifications. [Upgrade the CRD](install.md#upgrading-the-crd) before upgrading the controller.
 
 `status.rollouts[]` is one entry per composition:
 

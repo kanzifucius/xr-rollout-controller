@@ -63,7 +63,15 @@ Approve and Resume triggers are rejected unless the caller is in the group `xp.k
 
 XR access is aggregated from ClusterRoles labelled `xp.kanzifucius.io/aggregate-to-rollout-controller=true`. The chart binds that aggregate ClusterRole to the controller ServiceAccount. `aggregationRule` is a top-level field on the ClusterRole.
 
-Helm installs CRDs from `crds/` on the first install and does not upgrade them. After a chart upgrade, apply the `compositionrollouts.crd.yaml` asset from the GitHub Release.
+## Upgrading the CRD
+
+Helm installs CRDs from `crds/` on the first install and does not upgrade them. **Before upgrading the controller**, download `compositionrollouts.crd.yaml` from the matching GitHub Release and apply it on each cluster that stores `CompositionRollout` objects:
+
+```bash
+kubectl apply --server-side -f compositionrollouts.crd.yaml
+```
+
+The new schema retains `status.retiredTriggers`. An older schema can discard this field when a composition leaves the governed set, so previously acknowledged triggers could run again if that composition returns.
 
 ## Prometheus metrics
 
