@@ -590,29 +590,26 @@ Assumption: thousands of XRs per composition, and **many compositions per cluste
 
 ```
 xr-rollout-controller/
-├── cmd/main.go                          # flags: --environment, QPS/burst
+├── cmd/manager/main.go                  # flags: --mode, --environment, --promoter
 ├── api/v1alpha1/
 │   ├── compositionrollout_types.go      # types from §2 + CEL validation markers
+│   ├── promotionpipeline_types.go
 │   └── zz_generated.deepcopy.go
 ├── internal/
-│   ├── controller/
-│   │   ├── rollout_controller.go        # primary reconciler, phase dispatch
-│   │   ├── watches.go                   # dynamic XR watch registry (add/remove informers)
-│   │   └── indexes.go                   # field indexes
-│   ├── rollout/
-│   │   ├── statemachine.go              # pure transition logic (table-driven, unit-testable)
-│   │   ├── canary.go                    # hash-based + label-based selection, freezing
-│   │   ├── health.go                    # Ready/Synced soak evaluation
-│   │   ├── waves.go                     # batch computation, bounded patch pool
-│   │   └── triggers.go                  # trigger matching/acknowledgement
+│   ├── compositionrollout/              # CompositionRollout reconciler, watches, indexes, hub remote
+│   ├── promotion/                       # PromotionPipeline reconciler + Start writer
+│   │   └── hop/                         # pure DecideHop / DecideHopPolicy (no clients)
+│   ├── clusters/                        # kubeconfig Secret provider (remote / hub)
+│   ├── rollout/                         # pure Transition, canary, health, waves, triggers
 │   ├── xp/                              # Crossplane accessors for unstructured XRs
-│   │   └── xr.go                        # Get/SetRevisionRef, GetPolicy, conditions
 │   └── metrics/metrics.go
 ├── config/                              # kubebuilder scaffolding: crd/, rbac/ (incl.
 │   │                                    # aggregation ClusterRole), manager/, samples/
 │   └── policy/approval-vap.yaml         # example ValidatingAdmissionPolicy
 └── test/e2e/                            # envtest + kind-based suite with crossplane
 ```
+
+Published package overview: [code-map.md](code-map.md).
 
 Dependencies: `sigs.k8s.io/controller-runtime`, `github.com/crossplane/crossplane/apis` (typed `CompositionRevision`/`Composition`), `k8s.io/apimachinery` unstructured helpers.
 
@@ -651,4 +648,4 @@ Dependencies: `sigs.k8s.io/controller-runtime`, `github.com/crossplane/crossplan
 - [Composition Revisions — Crossplane v2.4 docs](https://docs.crossplane.io/latest/composition/composition-revisions/) (revision creation, `compositionUpdatePolicy`, `compositionRevisionRef`, ref set at creation time, revision numbering, label `crossplane.io/composition-name`)
 - [Composite Resource Definitions — Crossplane v2.4 docs](https://docs.crossplane.io/latest/composition/composite-resource-definitions/) (`defaultCompositionUpdatePolicy`)
 - [Crossplane API reference](https://docs.crossplane.io/latest/api/) (`CompositionRevision` schema, default policies)
-- Crossplane source: `internal/controller/apiextensions/composite/api.go` revision fetcher (Automatic-policy XRs have their ref written by Crossplane itself; Manual XRs are fetched by pinned ref) — [github.com/crossplane/crossplane](https://github.com/crossplane/crossplane/blob/main/internal/controller/apiextensions/composite/api.go)
+- Crossplane source: `internal/compositionrollout/apiextensions/composite/api.go` revision fetcher (Automatic-policy XRs have their ref written by Crossplane itself; Manual XRs are fetched by pinned ref) — [github.com/crossplane/crossplane](https://github.com/crossplane/crossplane/blob/main/internal/compositionrollout/apiextensions/composite/api.go)

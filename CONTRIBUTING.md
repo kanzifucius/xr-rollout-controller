@@ -2,7 +2,7 @@
 
 The controller rolls Crossplane v2 CompositionRevision upgrades onto composite resources (XRs) whose `compositionUpdatePolicy` is `Manual`.
 
-User documentation is the MkDocs site: [https://kanzifucius.github.io/xr-rollout-controller/](https://kanzifucius.github.io/xr-rollout-controller/). The site's Contributing page ([docs/contributing.md](docs/contributing.md)) covers the docs toolchain. Rules for coding agents, including the behaviour that must stay true, are in [AGENTS.md](AGENTS.md).
+User documentation is the MkDocs site: [https://kanzifucius.github.io/xr-rollout-controller/](https://kanzifucius.github.io/xr-rollout-controller/). The site's Contributing page ([docs/contributing.md](docs/contributing.md)) covers the docs toolchain. Package layout and where to change behaviour are in [docs/code-map.md](docs/code-map.md). Rules for coding agents, including the behaviour that must stay true, are in [AGENTS.md](AGENTS.md).
 
 ## Invariants
 

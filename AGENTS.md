@@ -33,18 +33,27 @@ Kind end-to-end is `make test-e2e` and needs a running kind cluster. It is not t
 
 ## Code map
 
+Published overview: `docs/code-map.md`.
+
 ```
-cmd/main.go                 # flags: --environment, --metrics-aggregate-only
-api/v1alpha1/               # CompositionRollout types and generated deepcopy
-internal/controller/        # reconciler, watches, indexes, SSA patch
+cmd/manager/                # flags: --mode, --environment, --promoter, --metrics-aggregate-only
+cmd/xr-rollout/             # CLI and terminal UI
+api/v1alpha1/               # CompositionRollout + PromotionPipeline types and generated deepcopy
+internal/compositionrollout/  # CompositionRollout reconciler, watches, indexes, SSA XR patch, hub remote
 internal/rollout/           # pure state machine, canary, health, waves, triggers
+internal/promotion/         # PromotionPipeline reconciler, catalogue, fleet, Start writer
+internal/promotion/hop/     # pure hop DecideHop / DecideHopPolicy (no clients)
+internal/clusters/          # kubeconfig Secret provider for remote and hub
 internal/xp/                # unstructured XR accessors
 internal/metrics/           # Prometheus metrics (no per-XR labels)
+internal/notify/            # webhook POST helpers
+internal/triggerssa/        # shared SSA for trigger map entries
+internal/cli/               # CLI library for cmd/xr-rollout
 charts/xr-rollout-controller/  # Helm chart, including CRDs and the admission policy
 config/                     # kubebuilder CRD, RBAC, samples, kustomize installer
 ```
 
-Phase changes belong in `internal/rollout` (`Transition` and the trigger helpers). The reconciler applies that decision: list the fleet from the cache, patch, write status. Keep the state machine free of Kubernetes clients so table tests stay in `internal/rollout`.
+Phase changes belong in `internal/rollout` (`Transition` and the trigger helpers). The CompositionRollout reconciler applies that decision: list the fleet from the cache, patch, write status. Hop gates belong in `internal/promotion/hop`; the promoter reconciler only walks clusters and writes `Start`. Keep both pure packages free of Kubernetes clients so table tests stay there.
 
 Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, `CanaryStrategy`, `NotificationStage`, and `NotificationAuthType` exhaustively (same for the promoter's `PromotionApproval` and `PromotionTriggerAction`). List every known constant before `default`; use `impossible*` helpers (`never` return) for unknown API values. The `exhaustive` golangci-lint rule (`default-signifies-exhaustive: false`) fails the lint job when a new constant is omitted.
 

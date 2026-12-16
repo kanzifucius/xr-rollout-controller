@@ -36,7 +36,7 @@ Design notes that are not part of the published site:
 - [`docs/xr-rollout-controller-plan.md`](https://github.com/kanzifucius/xr-rollout-controller/blob/main/docs/xr-rollout-controller-plan.md)
 - [`docs/IMPLEMENTATION.md`](https://github.com/kanzifucius/xr-rollout-controller/blob/main/docs/IMPLEMENTATION.md)
 
-Agent conventions for this repository are in [`AGENTS.md`](https://github.com/kanzifucius/xr-rollout-controller/blob/main/AGENTS.md).
+Agent conventions for this repository are in [`AGENTS.md`](https://github.com/kanzifucius/xr-rollout-controller/blob/main/AGENTS.md). Package layout and where to change behaviour: [Code map](code-map.md).
 
 ## Conventions
 
