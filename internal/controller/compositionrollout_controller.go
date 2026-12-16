@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
 
@@ -30,7 +31,6 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 )
@@ -78,8 +78,6 @@ func (r *CompositionRolloutReconciler) Reconcile(ctx context.Context, req ctrl.R
 }
 
 func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc clusterClients, req ctrl.Request) (ctrl.Result, error) {
-	logger := log.FromContext(ctx)
-
 	cr := &rolloutsv1alpha1.CompositionRollout{}
 	if err := cc.apiClient().Get(ctx, req.NamespacedName, cr); err != nil {
 		if errors.IsNotFound(err) {
@@ -107,7 +105,9 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 
 	overlap, message, err := r.detectOverlap(ctx, cc, cr)
 	if err != nil {
-		return ctrl.Result{}, err
+		// List failure must not skip status: pause known compositions and write.
+		return r.writeGovernedExpandFailed(ctx, cc, cr, beforeRollouts, beforeStatus,
+			fmt.Errorf("list CompositionRollouts for overlap: %w", err))
 	}
 	if overlap {
 		cr.Status.ObservedGeneration = cr.Generation
@@ -147,15 +147,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 			state.Phase = rolloutsv1alpha1.PhaseIdle
 		}
 
-		compRes, err := r.reconcileComposition(ctx, cc, cr, target, state)
-		if err != nil {
-			// Operational failures should already pause this composition and
-			// return nil. Any unexpected error still isolates here so other
-			// compositions keep progressing and status is written.
-			logger.Error(err, "reconcile composition", "composition", target.Name)
-			r.noteCompositionUnavailable(cc, cr, target, state, err)
-			continue
-		}
+		compRes := r.reconcileComposition(ctx, cc, cr, target, state)
 		if compRes.requeueAfter > 0 && compRes.requeueAfter < minRequeue {
 			minRequeue = compRes.requeueAfter
 		}

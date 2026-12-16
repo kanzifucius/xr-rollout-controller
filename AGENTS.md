@@ -51,14 +51,14 @@ Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, `CanaryStrategy`, 
 ## Behaviour that must stay true
 
 - `spec.apiGroups` discovers Compositions by `compositeTypeRef` API group. `Exact` (default) matches one group; `DNSSubtree` also matches DNS children (`star.bob.platform.com` under `bob.platform.com`) and the apex, never a bare suffix (`notbob.platform.com`). Explicit `spec.compositions` win on name clash. Each discovered Composition keeps its own revision stream. `status.governedCompositions` / `status.discoveredAPIGroups` record the expand. At least one of `compositions` or `apiGroups` must be set.
-- Canary membership is frozen in `status.rollouts[].canary.selected`. Do not recompute it mid-rollout.
+- Canary membership is frozen in `status.rollouts[].canary.selected`. Do not recompute it mid-rollout. Drop members that leave the live Manual fleet (deleted, Automatic, or out of selector); if the set empties mid-rollout, pause with `CanarySetEmpty`.
 - `Count` and `Percent` selection is a hash of the XR UID, with namespace and name as the tie-break. `preferredNamespaces` is ignored for `LabelSelector`.
 - Soak health is `Ready` and `Synced` both `True`, and stable since the soak started. A mid-window flip to `False` fails that XR.
 - `--environment` selects `spec.promotion.environments[name]`. A missing key uses `defaultPolicy`, which defaults to `ManualApproval`.
 - `spec.triggers` is append-only from the controller's point of view. Acknowledge in status. Do not delete or edit spec. `Approve`, `Resume`, and `Abort` must match the target revision or they are `Stale`.
 - `spec.notifications` is optional. The controller that owns status sends one POST per matching event. An empty `stages` list means every phase change. `Wave` and `Trigger` are opt-in. Auth is none, bearer, a static header map, or basic, from a Secret in the controller namespace. There is no HMAC and no mTLS. A miss is recorded on `status.notificationMisses`, is not retried, and does not pause the rollout.
 - Abort and pause do not revert XRs already moved to the new revision.
-- A per-composition operational failure (list/discover/watch/patch for that Composition) pauses that composition in `status.rollouts[]` and continues the others on the same `CompositionRollout`. `CompositionUnavailable` clears when access works again; `CredentialDenied` still needs `Resume`. Overlap and `spec.suspend` still pause every composition.
+- A per-composition operational failure (list/discover/watch/patch for that Composition) pauses that composition in `status.rollouts[]` and continues the others on the same `CompositionRollout`. Reconcile always writes status when a composition fails (including overlap-list and apiGroups expand failures). XR patch failures in a canary or wave attempt every remaining XR in that batch, then pause with the failure reason. `CompositionUnavailable` clears when access works again; `CredentialDenied` still needs `Resume`. Overlap and `spec.suspend` still pause every composition.
 - `spec.suspend` pauses every composition and ignores triggers until it is cleared.
 - Two `CompositionRollout` objects must not claim the same composition. Admission rejects it; the reconciler still pauses on overlap.
 - Metrics must not use per-XR labels. `--metrics-aggregate-only` drops the composition label.

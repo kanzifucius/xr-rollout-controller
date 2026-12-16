@@ -167,7 +167,7 @@ func TestMissingSecretPausesOnlyThatRollout(t *testing.T) {
 	}
 }
 
-func TestMissingEnvironmentDoesNotWriteStatus(t *testing.T) {
+func TestMissingEnvironmentWritesStatus(t *testing.T) {
 	t.Parallel()
 	scheme := runtime.NewScheme()
 	if err := rolloutsv1alpha1.AddToScheme(scheme); err != nil {
@@ -182,8 +182,8 @@ func TestMissingEnvironmentDoesNotWriteStatus(t *testing.T) {
 	stub := &stubClusters{engaged: true}
 	inner := &CompositionRolloutReconciler{Client: cl, Recorder: record.NewFakeRecorder(2)}
 	inner.remote = &RemoteReconciler{Inner: inner, Clusters: stub, Hub: cl, Namespace: controllerNamespace}
-	if _, err := inner.reconcileHub(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: cr.Name}}); err == nil {
-		t.Fatal("expected error")
+	if _, err := inner.reconcileHub(context.Background(), ctrl.Request{NamespacedName: types.NamespacedName{Name: cr.Name}}); err != nil {
+		t.Fatalf("reconcileHub: %v", err)
 	}
 	if stub.gets != 0 {
 		t.Fatalf("Get calls = %d", stub.gets)
@@ -192,8 +192,15 @@ func TestMissingEnvironmentDoesNotWriteStatus(t *testing.T) {
 	if err := cl.Get(context.Background(), client.ObjectKey{Name: cr.Name}, got); err != nil {
 		t.Fatalf("get: %v", err)
 	}
-	if len(got.Status.Rollouts) != 0 || got.Status.ObservedGeneration != 0 {
-		t.Fatalf("status = %#v", got.Status)
+	if got.Status.ObservedGeneration != cr.Generation {
+		t.Fatalf("observedGeneration = %d", got.Status.ObservedGeneration)
+	}
+	if len(got.Status.Rollouts) != 1 {
+		t.Fatalf("rollouts = %#v", got.Status.Rollouts)
+	}
+	st := got.Status.Rollouts[0]
+	if st.Phase != rolloutsv1alpha1.PhasePaused || st.PauseReason == nil || st.PauseReason.Reason != rolloutsv1alpha1.PauseReasonCredentialUnavailable {
+		t.Fatalf("state = %#v", st)
 	}
 }
 

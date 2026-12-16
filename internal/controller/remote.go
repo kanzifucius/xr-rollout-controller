@@ -79,7 +79,7 @@ func (r *CompositionRolloutReconciler) reconcileHub(ctx context.Context, req ctr
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
 	if cr.Spec.Cluster == "" {
-		return ctrl.Result{}, fmt.Errorf("CompositionRollout %s: spec.cluster is required", cr.Name)
+		return r.writeCredentialPause(ctx, cr, fmt.Sprintf("CompositionRollout %s: spec.cluster is required", cr.Name))
 	}
 	cc, err := r.remote.clientsFor(ctx, cr)
 	if err != nil {
@@ -87,7 +87,9 @@ func (r *CompositionRolloutReconciler) reconcileHub(ctx context.Context, req ctr
 		if errors.As(err, &cred) {
 			return r.writeCredentialPause(ctx, cr, cred.Error())
 		}
-		return ctrl.Result{}, err
+		// Any spoke client failure must still land in status so siblings / other
+		// rollouts are not left without an observed pause reason.
+		return r.writeCredentialPause(ctx, cr, err.Error())
 	}
 	cc.api = r.Client
 	cc.recorder = r.Recorder
@@ -110,11 +112,15 @@ func (r *RemoteReconciler) clientsFor(ctx context.Context, cr *rolloutsv1alpha1.
 		return clusterClients{}, &credentialUnavailableError{message: msg}
 	}
 	if env == "" {
-		return clusterClients{}, fmt.Errorf("kubeconfig Secret %s has no environment annotation", name)
+		return clusterClients{}, &credentialUnavailableError{
+			message: fmt.Sprintf("kubeconfig Secret %s has no environment annotation", name),
+		}
 	}
 	cl, err := r.Clusters.Get(ctx, name)
 	if err != nil {
-		return clusterClients{}, fmt.Errorf("get cluster %s: %w", name, err)
+		return clusterClients{}, &credentialUnavailableError{
+			message: fmt.Sprintf("get cluster %s: %v", name, err),
+		}
 	}
 	cfg := cl.GetConfig()
 	dyn, err := dynamic.NewForConfig(cfg)
