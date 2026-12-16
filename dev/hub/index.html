@@ -1359,7 +1359,7 @@
 <p>Read health on the hub object: phase, pause reason, canary counts. Events are recorded on that object.</p>
 <p><code>spec.dryRun: true</code> lists with that object's client, does not patch XRs, does not write <code>compositionUpdatePolicy</code>, and does not publish phase <code>Completed</code>. A missing credential pauses the dry run and does not record <code>wouldUpdate</code>. Abort and pause do not move XRs back.</p>
 <p>The promoter still only appends <code>Start</code>, and it appends it on the hub object whose <code>spec.cluster</code> is the next cluster. <code>Paused</code> and <code>Aborted</code> do not promote. The pipeline matches <code>spec.cluster</code>. It does not select a kubeconfig.</p>
-<p>The metrics rollout label is <code>&lt;spec.cluster&gt;/&lt;object name&gt;</code>, for example <code>acc/team-payments</code>. There is no per-XR label. <code>--metrics-aggregate-only</code> drops the composition label and keeps the cluster prefix, for example <code>acc/_all</code>.</p>
+<p>The metrics rollout label is <code>&lt;spec.cluster&gt;/&lt;object name&gt;</code>, for example <code>acc/team-payments</code>. There is no per-XR label. With <a href="../install/#prometheus-metrics"><code>--metrics-aggregate-only</code></a>, all rollouts for the same <code>spec.cluster</code> contribute to one set of totals, for example <code>rollout="acc/_all",composition="_all"</code>.</p>
 
 
 
