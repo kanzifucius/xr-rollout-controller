@@ -161,12 +161,18 @@ func (r *CompositionRolloutReconciler) applyTransition(
 ) error {
 	out, dryCompleted := rollout.SuppressDryRunCompletion(out, cr.Spec.DryRunEnabled())
 
+	logger := rolloutLogger(ctx, cc, cr, target.Name)
+	pendingCount := len(pending)
+	loggedTransition := false
+
 	prevPhase := state.Phase
 	state.Phase = out.Phase
 	if out.PauseReason != nil {
 		if state.Phase == rolloutsv1alpha1.PhasePaused && prevPhase != rolloutsv1alpha1.PhasePaused {
 			metrics.IncPause(cc.cluster, cr.Name, target.Name, out.PauseReason.Reason, r.MetricsAggregateOnly)
 			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, out.PauseReason.Message)
+			logger.Info("rollout paused", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+			loggedTransition = true
 		}
 		state.PauseReason = out.PauseReason
 	} else if state.Phase != rolloutsv1alpha1.PhasePaused {
@@ -180,11 +186,15 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	if out.MarkAborted {
 		state.AbortedRevision = state.TargetRevision.Name
 		cc.recorder.Eventf(cr, "Normal", "RolloutAborted", "composition %s rollout aborted", target.Name)
+		logger.Info("rollout aborted", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+		loggedTransition = true
 	}
 	if out.MarkCompleted {
 		now := metav1.Now()
 		state.CompletedAt = &now
 		cc.recorder.Eventf(cr, "Normal", "RolloutCompleted", "composition %s rollout completed", target.Name)
+		logger.Info("rollout completed", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+		loggedTransition = true
 	}
 	if dryCompleted {
 		if state.DryRun == nil {
@@ -194,9 +204,13 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		state.DryRun.CompletedAt = &now
 		state.DryRun.Active = true
 		state.DryRun.Promotion = cr.Spec.Promotion.PromotionPolicyFor(cc.environment)
+		logger.Info("dry run completed", fleetLogValues(state, pendingCount)...)
+		loggedTransition = true
 	}
 	if out.Supersede {
 		cc.recorder.Eventf(cr, "Normal", "RolloutSuperseded", "composition %s superseded by newer revision", target.Name)
+		logger.Info("rollout superseded", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+		loggedTransition = true
 	}
 
 	if out.StartRollout {
@@ -220,6 +234,11 @@ func (r *CompositionRolloutReconciler) applyTransition(
 			return err
 		}
 		cc.recorder.Eventf(cr, "Normal", "RolloutStarted", "composition %s rollout started for revision %s", target.Name, latest.name)
+		logger.Info("rollout started", append([]any{
+			"from", string(prevPhase),
+			"upgradeCandidates", pendingCount,
+		}, fleetLogValues(state, pendingCount)...)...)
+		loggedTransition = true
 	}
 
 	if out.EnterSoak {
@@ -227,12 +246,26 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		soakEnd := metav1.NewTime(now.Add(cr.Spec.Soak.Duration.Duration))
 		state.SoakEndsAt = &soakEnd
 		cc.recorder.Eventf(cr, "Normal", "SoakStarted", "composition %s soak until %s", target.Name, soakEnd.Format(time.RFC3339))
+		logger.Info("soak started", append([]any{
+			"from", string(prevPhase),
+			"soakEndsAt", soakEnd.Format(time.RFC3339),
+		}, fleetLogValues(state, pendingCount)...)...)
+		loggedTransition = true
 	}
 
 	if out.EnterPromoting {
 		remainder := simulatedPending(pending, state.Simulation(), latest.name, cr.Spec.DryRunEnabled())
 		state.Wave = rolloutsv1alpha1.WaveStatus{Current: 0, Total: r.waveTotal(len(remainder), cr.Spec.Waves.BatchSize)}
 		cc.recorder.Eventf(cr, "Normal", "Approved", "composition %s entering promotion", target.Name)
+		logger.Info("promotion started", append([]any{
+			"from", string(prevPhase),
+			"remainderXRs", len(remainder),
+		}, fleetLogValues(state, pendingCount)...)...)
+		loggedTransition = true
+	}
+
+	if prevPhase != state.Phase && !loggedTransition {
+		logger.Info("phase changed", append([]any{"from", string(prevPhase), "to", string(state.Phase)}, fleetLogValues(state, pendingCount)...)...)
 	}
 
 	if out.AcknowledgeTrigger && trigger != nil {
@@ -313,7 +346,7 @@ func partitionFleet(
 }
 
 func (r *CompositionRolloutReconciler) startCanaries(
-	_ context.Context,
+	ctx context.Context,
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
 	target rolloutsv1alpha1.CompositionTarget,
@@ -371,6 +404,12 @@ func (r *CompositionRolloutReconciler) startCanaries(
 	}
 	state.Canary = rolloutsv1alpha1.CanaryStatus{Selected: refs}
 	cc.recorder.Eventf(cr, "Normal", "CanarySelected", "composition %s selected %d canaries", target.Name, len(refs))
+	rolloutLogger(ctx, cc, cr, target.Name).Info("canary selected",
+		"strategy", string(cr.Spec.Canary.Strategy),
+		"canaryXRs", len(refs),
+		"fleetXRs", len(managed),
+		"targetRevision", state.TargetRevision.Name,
+	)
 	return nil
 }
 
@@ -402,6 +441,8 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 		if !cr.Spec.DryRunEnabled() && xp.GetCompositionRevisionRef(u) == revName {
 			continue
 		}
+		logger := rolloutLogger(ctx, cc, cr, target.Name)
+		logger.V(1).Info("patching XR revision", "xr", ref.String(), "revision", revName, "stage", "Canary")
 		added, err := applyRevision(cr.Spec.DryRunEnabled(), state, ref, revName, rolloutsv1alpha1.DryRunStageCanary, 0, func() error {
 			return r.patchXRRevision(ctx, cc, u, revName)
 		})
@@ -416,6 +457,7 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 			}
 			metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
 			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, err.Error())
+			logger.Info("rollout paused", append([]any{"from", string(rolloutsv1alpha1.PhaseCanarying), "xr", ref.String()}, fleetLogValues(state, 0)...)...)
 			return nil
 		}
 		if cr.Spec.DryRunEnabled() {
@@ -498,6 +540,8 @@ func (r *CompositionRolloutReconciler) promoteWave(
 				}
 				ref := rolloutsv1alpha1.XRRef{Namespace: c.Namespace, Name: c.Name}
 				waveNo := state.Wave.Current + 1
+				rolloutLogger(egCtx, cc, cr, target.Name).V(1).Info("patching XR revision",
+					"xr", ref.String(), "revision", revName, "stage", "Wave", "wave", waveNo)
 				added, err := applyRevision(false, state, ref, revName, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
 					return r.patchXRRevision(egCtx, cc, u, revName)
 				})
@@ -533,6 +577,11 @@ func (r *CompositionRolloutReconciler) promoteWave(
 	end := metav1.NewTime(now.Add(cr.Spec.Waves.WaveSoak.Duration))
 	state.Wave.WaveEndsAt = &end
 	cc.recorder.Eventf(cr, "Normal", "WaveStarted", "composition %s wave %d", target.Name, state.Wave.Current)
+	rolloutLogger(ctx, cc, cr, target.Name).Info("wave started", append([]any{
+		"waveSize", len(wave),
+		"remainingPending", len(nonCanaryPending) - len(wave),
+		"waveEndsAt", end.Format(time.RFC3339),
+	}, fleetLogValues(state, len(nonCanaryPending)-len(wave))...)...)
 	return nil
 }
 
