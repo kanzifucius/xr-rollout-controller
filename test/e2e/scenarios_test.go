@@ -38,7 +38,7 @@ var scenarioCases = []struct {
 	{"dev auto-promotes after soak", devAutoPromotes},
 	{"prod waits for Approve", prodAwaitsApproval},
 	{"a bad canary pauses without rollback then resume and abort", badCanaryResumeAbort},
-	{"an SSA conflict pauses with PatchFailed", ssaConflictPauses},
+	{"an SSA conflict on the revision ref is force-taken", ssaConflictForceTaken},
 	{"a second rollout claiming the same composition is rejected", overlapClaimRejected},
 	{"a Manual to Automatic flip leaves that XR unmanaged", driftPolicyFlip},
 	{"an XR deleted mid-rollout is dropped from the fleet", driftXRDeleted},
@@ -231,13 +231,16 @@ func badCanaryResumeAbort() {
 	assertUnchangedXR(f, "c", before)
 }
 
-func ssaConflictPauses() {
+func ssaConflictForceTaken() {
+	// Another field manager owns compositionRevisionRef. The controller
+	// force-applies only that field, so the canary still moves forward.
 	f := seedFleet("ssa-conflict", []xrSpec{{name: "a", canary: true}, {name: "b"}})
 	ownRevision(f.ns, "a", f.composition, f.source)
 	before := snapshotFleet(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector)})
-	waitPaused(f, rolloutsv1alpha1.PauseReasonPatchFailed)
-	assertUnchangedXR(f, "a", before)
+	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
+	Expect(selectedKeys(st)).To(Equal(xrKeys(f.ns, "a")))
+	assertRevisionWrite(f, "a", f.target, before)
 	assertUnchangedXR(f, "b", before)
 }
 
