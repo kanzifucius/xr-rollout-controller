@@ -17,6 +17,7 @@ limitations under the License.
 package metrics
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
@@ -44,32 +45,130 @@ func TestLabelsKeepLocalSeriesAndSeparateClusters(t *testing.T) {
 	}
 }
 
-func TestDeleteRolloutAndDeletePipelineCleanUpSeries(t *testing.T) {
-	SetPhase("", "cleanup-rollout", "db.example.org", rolloutsv1alpha1.PhaseSoaking, false)
-	SetXRCounts("", "cleanup-rollout", "db.example.org", 10, 2, 10, 0, false)
-	SetCanaryUnhealthy("", "cleanup-rollout", "db.example.org", 1, false)
-
-	if got := testutil.ToFloat64(rolloutPhase.WithLabelValues("cleanup-rollout", "db.example.org", string(rolloutsv1alpha1.PhaseSoaking))); got != 1 {
-		t.Fatalf("phase gauge before delete = %v, want 1", got)
+func TestAggregateRolloutGauges(t *testing.T) {
+	defer DeleteRollout("payments")
+	defer DeleteRollout("orders")
+	payments := &rolloutsv1alpha1.CompositionRollout{}
+	payments.Name = "payments"
+	payments.Spec.Compositions = []rolloutsv1alpha1.CompositionTarget{{Name: "db"}, {Name: "queue"}}
+	payments.Status.Rollouts = []rolloutsv1alpha1.CompositionRolloutState{
+		{Composition: "db", Phase: rolloutsv1alpha1.PhasePaused, TotalXRs: 10, UnmanagedXRs: 2, UpdatedXRs: 4, HealthyXRs: 7, Canary: rolloutsv1alpha1.CanaryStatus{Unhealthy: 1}},
+		{Composition: "queue", Phase: rolloutsv1alpha1.PhaseSoaking, TotalXRs: 5, UpdatedXRs: 1, HealthyXRs: 5},
 	}
-	DeleteRollout("", "cleanup-rollout", "db.example.org", false)
-	if got := testutil.ToFloat64(canaryUnhealthy.WithLabelValues("cleanup-rollout", "db.example.org")); got != 0 {
-		t.Fatalf("canary gauge after delete = %v, want 0", got)
+	orders := &rolloutsv1alpha1.CompositionRollout{}
+	orders.Name = "orders"
+	orders.Spec.Compositions = []rolloutsv1alpha1.CompositionTarget{{Name: "cache"}}
+	orders.Status.Rollouts = []rolloutsv1alpha1.CompositionRolloutState{
+		{Composition: "cache", Phase: rolloutsv1alpha1.PhasePaused, TotalXRs: 7, UnmanagedXRs: 1, UpdatedXRs: 2, HealthyXRs: 3, Canary: rolloutsv1alpha1.CanaryStatus{Unhealthy: 2}},
 	}
-	canaryUnhealthy.DeleteLabelValues("cleanup-rollout", "db.example.org")
+	SetRollout("prod", payments, true)
+	SetRollout("prod", orders, true)
+	SetRollout("prod", payments, true)
+	assertGauges(t, `
+# HELP xr_rollout_phase Number of governed compositions in each rollout phase.
+# TYPE xr_rollout_phase gauge
+xr_rollout_phase{composition="_all",phase="Idle",rollout="prod/_all"} 0
+xr_rollout_phase{composition="_all",phase="Canarying",rollout="prod/_all"} 0
+xr_rollout_phase{composition="_all",phase="Soaking",rollout="prod/_all"} 1
+xr_rollout_phase{composition="_all",phase="AwaitingApproval",rollout="prod/_all"} 0
+xr_rollout_phase{composition="_all",phase="Promoting",rollout="prod/_all"} 0
+xr_rollout_phase{composition="_all",phase="Paused",rollout="prod/_all"} 2
+xr_rollout_phase{composition="_all",phase="Completed",rollout="prod/_all"} 0
+xr_rollout_phase{composition="_all",phase="Aborted",rollout="prod/_all"} 0
+# HELP xr_rollout_xrs XR counts by state for a composition rollout.
+# TYPE xr_rollout_xrs gauge
+xr_rollout_xrs{composition="_all",rollout="prod/_all",state="managed"} 19
+xr_rollout_xrs{composition="_all",rollout="prod/_all",state="updated"} 7
+xr_rollout_xrs{composition="_all",rollout="prod/_all",state="healthy"} 15
+xr_rollout_xrs{composition="_all",rollout="prod/_all",state="unmanaged"} 3
+`, "xr_rollout_phase", "xr_rollout_xrs")
 
-	SetPromotionHops("cleanup-pipe", []PromotionHop{{
-		From:        "dev",
-		To:          "acc",
-		Composition: "db.example.org",
-		Action:      "Recorded",
-		Reason:      "AlreadyWritten",
-	}}, false)
-	DeletePipeline("cleanup-pipe")
-	promotionHopMu.Lock()
-	_, exists := promotionHopSeries["cleanup-pipe"]
-	promotionHopMu.Unlock()
-	if exists {
-		t.Fatal("expected cleanup-pipe entry removed from promotionHopSeries")
+	const canary = `# HELP xr_rollout_canary_unhealthy Number of unhealthy canary XRs.
+# TYPE xr_rollout_canary_unhealthy gauge
+`
+	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 3
+`, "xr_rollout_canary_unhealthy")
+	payments.Spec.Compositions = payments.Spec.Compositions[1:]
+	SetRollout("prod", payments, true)
+	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 2
+`, "xr_rollout_canary_unhealthy")
+
+	// Moving an object to another cluster must also remove its old contribution.
+	SetRollout("acc", orders, true)
+	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 0
+xr_rollout_canary_unhealthy{composition="_all",rollout="acc/_all"} 2
+`, "xr_rollout_canary_unhealthy")
+
+	SetRollout("prod", orders, true)
+	DeleteRollout("orders")
+	assertGauges(t, canary+`xr_rollout_canary_unhealthy{composition="_all",rollout="prod/_all"} 0
+`, "xr_rollout_canary_unhealthy")
+	DeleteRollout("payments")
+	assertGauges(t, "")
+}
+
+func TestWithdrawnTargetsAndCounters(t *testing.T) {
+	defer DeleteRollout("team")
+	cr := &rolloutsv1alpha1.CompositionRollout{}
+	cr.Name = "team"
+	cr.Spec.APIGroups = []rolloutsv1alpha1.APIGroupTarget{{Name: "example.org"}}
+	cr.Status.GovernedCompositions = []string{"db", "cache"}
+	cr.Status.Rollouts = []rolloutsv1alpha1.CompositionRolloutState{
+		{Composition: "db", Phase: rolloutsv1alpha1.PhaseIdle},
+		{Composition: "cache", Phase: rolloutsv1alpha1.PhasePaused},
+	}
+	SetRollout("", cr, false)
+	IncUpdates("", "team", "db", false)
+	defer updatesTotal.DeleteLabelValues("team", "db")
+	cr.Status.GovernedCompositions = []string{"cache"}
+	SetRollout("", cr, false)
+	assertGauges(t, `
+# HELP xr_rollout_canary_unhealthy Number of unhealthy canary XRs.
+# TYPE xr_rollout_canary_unhealthy gauge
+xr_rollout_canary_unhealthy{composition="cache",rollout="team"} 0
+`, "xr_rollout_canary_unhealthy")
+	cr.Status.GovernedCompositions = nil
+	SetRollout("", cr, false)
+	assertGauges(t, "")
+	DeleteRollout("team")
+	if got := testutil.ToFloat64(updatesTotal.WithLabelValues("team", "db")); got != 1 {
+		t.Fatalf("patch counter after deletion = %v, want 1", got)
+	}
+}
+
+func TestPromotionHopSnapshots(t *testing.T) {
+	defer DeletePipeline("chain")
+	hops := []rolloutsv1alpha1.PromotionHopStatus{
+		{From: "dev", To: "acc", Composition: "db", Action: "Wait", Reason: "Pending"},
+		{From: "dev", To: "acc", Composition: "cache", Action: "Wait", Reason: "Pending"},
+	}
+	const header = `# HELP xr_rollout_promotion_hops Current cross-cluster promotion hops by action and reason.
+# TYPE xr_rollout_promotion_hops gauge
+`
+	SetPromotionHops("chain", hops, true)
+	for _, hop := range hops {
+		IncPromotionWrite("chain", hop.From, hop.To, hop.Composition, "Recorded", "AlreadyWritten", true)
+	}
+	defer promotionWrites.DeleteLabelValues("chain", "dev", "acc", aggregateAll, "Recorded", "AlreadyWritten")
+	assertGauges(t, header+`xr_rollout_promotion_hops{action="Wait",composition="_all",from="dev",pipeline="chain",reason="Pending",to="acc"} 2
+`)
+	hops[0].Action, hops[0].Reason = "Recorded", "AlreadyWritten"
+	SetPromotionHops("chain", hops[:1], true)
+	assertGauges(t, header+`xr_rollout_promotion_hops{action="Recorded",composition="_all",from="dev",pipeline="chain",reason="AlreadyWritten",to="acc"} 1
+`)
+	SetPromotionHops("chain", hops[1:], false)
+	assertGauges(t, header+`xr_rollout_promotion_hops{action="Wait",composition="cache",from="dev",pipeline="chain",reason="Pending",to="acc"} 1
+`)
+	DeletePipeline("chain")
+	assertGauges(t, "")
+	if got := testutil.ToFloat64(promotionWrites.WithLabelValues("chain", "dev", "acc", aggregateAll, "Recorded", "AlreadyWritten")); got != 2 {
+		t.Fatalf("aggregate promotion writes after deletion = %v, want 2", got)
+	}
+}
+
+func assertGauges(t *testing.T, want string, names ...string) {
+	t.Helper()
+	if err := testutil.CollectAndCompare(gauges, strings.NewReader(want), names...); err != nil {
+		t.Fatal(err)
 	}
 }

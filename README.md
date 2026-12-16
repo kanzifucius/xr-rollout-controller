@@ -48,7 +48,7 @@ Controller flags (set on the Deployment):
 |------|---------|---------|
 | `--mode` | `local` | `local`, `remote`, or `hub`. See [Modes](#modes). |
 | `--environment` | `dev` | Selects `spec.promotion.environments[name]` (or defaultPolicy). Used in `local`. |
-| `--metrics-aggregate-only` | `false` | Drop per-composition Prometheus labels |
+| `--metrics-aggregate-only` | `false` | [Aggregate rollout metrics by cluster](docs/install.md#prometheus-metrics) |
 
 ## Install
 

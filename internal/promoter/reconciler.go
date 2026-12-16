@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -57,6 +58,8 @@ type PromoterReconciler struct {
 type hopSource struct {
 	rollouts     []string
 	compositions map[string][]string
+	failures     map[string]error
+	listed       map[string]bool // complete remote lists, nil for the hub catalogue
 }
 
 type writeNote struct {
@@ -108,7 +111,11 @@ func (r *pipelineRun) noteWrite(from, to, composition, revision string) {
 func (r *PromoterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	pipeline := &rolloutsv1alpha1.PromotionPipeline{}
 	if err := r.Local.Get(ctx, req.NamespacedName, pipeline); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if apierrors.IsNotFound(err) {
+			metrics.DeletePipeline(req.Name)
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, err
 	}
 	beforeStatus := pipeline.Status.DeepCopy()
 
@@ -135,11 +142,9 @@ func (r *PromoterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	hops, err := reconcilePipeline(ctx, run)
 	r.recordMetrics(pipeline.Name, hops, run.notes)
-	if statusErr := r.writeStatus(ctx, pipeline, beforeStatus, hops); statusErr != nil && err == nil {
-		return ctrl.Result{}, statusErr
-	}
-	if err != nil {
-		return ctrl.Result{}, err
+	statusErr := r.writeStatus(ctx, pipeline, beforeStatus, hops, run.catalog.failures)
+	if err != nil || statusErr != nil {
+		return ctrl.Result{}, errors.Join(err, statusErr)
 	}
 	return ctrl.Result{RequeueAfter: requeueAfter(run.sooner)}, nil
 }
@@ -185,17 +190,7 @@ func (r *PromoterReconciler) clientFor(ctx context.Context, clusterName string) 
 }
 
 func (r *PromoterReconciler) recordMetrics(pipeline string, hops []rolloutsv1alpha1.PromotionHopStatus, notes []writeNote) {
-	observed := make([]metrics.PromotionHop, 0, len(hops))
-	for _, hop := range hops {
-		observed = append(observed, metrics.PromotionHop{
-			From:        hop.From,
-			To:          hop.To,
-			Composition: hop.Composition,
-			Action:      hop.Action,
-			Reason:      hop.Reason,
-		})
-	}
-	metrics.SetPromotionHops(pipeline, observed, r.MetricsAggregateOnly)
+	metrics.SetPromotionHops(pipeline, hops, r.MetricsAggregateOnly)
 	for _, note := range notes {
 		metrics.IncPromotionWrite(pipeline, note.from, note.to, note.composition, ActionRecorded, ReasonAlreadyWritten, r.MetricsAggregateOnly)
 	}
@@ -206,12 +201,13 @@ func (r *PromoterReconciler) writeStatus(
 	pipeline *rolloutsv1alpha1.PromotionPipeline,
 	before *rolloutsv1alpha1.PromotionPipelineStatus,
 	hops []rolloutsv1alpha1.PromotionHopStatus,
+	failures map[string]error,
 ) error {
 	engaged := []string(nil)
 	if r.Provider != nil {
 		engaged = r.Provider.Names()
 	}
-	applyPipelineStatus(pipeline, hops, engaged)
+	applyPipelineStatus(pipeline, hops, engaged, failures)
 	if equality.Semantic.DeepEqual(before, &pipeline.Status) {
 		return nil
 	}
@@ -222,14 +218,17 @@ func (r *PromoterReconciler) writeStatus(
 }
 
 func reconcilePipeline(ctx context.Context, run *pipelineRun) ([]rolloutsv1alpha1.PromotionHopStatus, error) {
-	catalog, err := resolveCatalog(ctx, run)
-	if err != nil {
-		return nil, err
-	}
+	catalog := resolveCatalog(ctx, run)
 	run.catalog = catalog
 
 	var hops []rolloutsv1alpha1.PromotionHopStatus
 	var errs []error
+	// Report each failed cluster once, even when no rollout keys are known.
+	for _, cluster := range run.pipeline.Spec.Clusters {
+		if err := catalog.failures[cluster.Name]; err != nil {
+			errs = append(errs, err)
+		}
+	}
 	for _, rolloutName := range catalog.rollouts {
 		for _, composition := range catalog.compositions[rolloutName] {
 			for i := 0; i < len(run.pipeline.Spec.Clusters)-1; i++ {
@@ -243,7 +242,32 @@ func reconcilePipeline(ctx context.Context, run *pipelineRun) ([]rolloutsv1alpha
 			}
 		}
 	}
+	if len(catalog.failures) != 0 {
+		hops = appendUndiscoveredHops(hops, run.pipeline, catalog)
+	}
 	return hops, errors.Join(errs...)
+}
+
+// A failed cluster may be the only source for a key. Keep its affected hops
+// visible without feeding old status back into promotion or fleet counts.
+func appendUndiscoveredHops(hops []rolloutsv1alpha1.PromotionHopStatus, pipeline *rolloutsv1alpha1.PromotionPipeline, catalog hopSource) []rolloutsv1alpha1.PromotionHopStatus {
+	next := make(map[string]string)
+	for i := 1; i < len(pipeline.Spec.Clusters); i++ {
+		next[pipeline.Spec.Clusters[i-1].Name] = pipeline.Spec.Clusters[i].Name
+	}
+	for _, old := range pipeline.Status.Hops {
+		if next[old.From] != old.To || containsName(catalog.compositions[old.Rollout], old.Composition) {
+			continue
+		}
+		if err := catalog.hopFailure(old.From, old.To); err != nil {
+			hops = append(hops, readFailedHop(old.From, old.To, old.Rollout, old.Composition, err))
+		}
+	}
+	return hops
+}
+
+func (s hopSource) hopFailure(from, to string) error {
+	return errors.Join(s.failures[from], s.failures[to])
 }
 
 func reconcileHop(
@@ -253,6 +277,9 @@ func reconcileHop(
 	toCluster rolloutsv1alpha1.PromotionCluster,
 	rolloutName, composition string,
 ) (rolloutsv1alpha1.PromotionHopStatus, error) {
+	if err := run.catalog.hopFailure(fromName, toCluster.Name); err != nil {
+		return readFailedHop(fromName, toCluster.Name, rolloutName, composition, err), nil
+	}
 	from, err := run.read(fromName, rolloutName, composition, "")
 	if err != nil {
 		return readFailedHop(fromName, toCluster.Name, rolloutName, composition, err), err
@@ -430,49 +457,48 @@ func appendStart(
 	return nil
 }
 
-func resolveCatalog(ctx context.Context, run *pipelineRun) (hopSource, error) {
+func resolveCatalog(ctx context.Context, run *pipelineRun) hopSource {
 	if run.source != nil {
-		return hopSource{
-			rollouts:     append([]string(nil), run.source.rollouts...),
-			compositions: run.source.compositions,
-		}, nil
+		return *run.source
 	}
-	names, compositions, err := listCatalog(ctx, run.pipeline, run.clFor)
-	if err != nil {
-		return hopSource{}, err
-	}
-	return hopSource{rollouts: names, compositions: compositions}, nil
+	return listCatalog(ctx, run.pipeline, run.clFor)
 }
 
 func listCatalog(
 	ctx context.Context,
 	pipeline *rolloutsv1alpha1.PromotionPipeline,
 	clFor func(clusterName string) (client.Client, error),
-) ([]string, map[string][]string, error) {
+) hopSource {
+	catalog := hopSource{failures: make(map[string]error), listed: make(map[string]bool)}
 	rollouts := map[string]struct{}{}
 	compositions := map[string]map[string]struct{}{}
 	for _, cluster := range pipeline.Spec.Clusters {
 		cl, err := clFor(cluster.Name)
-		if err != nil {
-			if errors.Is(err, multicluster.ErrClusterNotFound) {
-				continue
-			}
-			return nil, nil, err
+		if errors.Is(err, multicluster.ErrClusterNotFound) || (err == nil && cl == nil) {
+			continue
 		}
-		if cl == nil {
+		if err != nil {
+			catalog.failures[cluster.Name] = fmt.Errorf("get client for %s: %w", cluster.Name, err)
 			continue
 		}
 		if err := collectRollouts(ctx, cl, cluster.Name, rollouts, compositions); err != nil {
-			return nil, nil, err
+			catalog.failures[cluster.Name] = err
+			continue
 		}
+		catalog.listed[cluster.Name] = true
 	}
-	return sortedSet(rollouts), compositionLists(compositions), nil
+	catalog.rollouts = sortedSet(rollouts)
+	catalog.compositions = compositionLists(compositions)
+	return catalog
 }
 
 func collectRollouts(ctx context.Context, cl client.Client, clusterName string, rollouts map[string]struct{}, compositions map[string]map[string]struct{}) error {
 	list := &rolloutsv1alpha1.CompositionRolloutList{}
 	if err := cl.List(ctx, list); err != nil {
 		return fmt.Errorf("list CompositionRollout on %s: %w", clusterName, err)
+	}
+	if list.Continue != "" {
+		return fmt.Errorf("list CompositionRollout on %s: incomplete list", clusterName)
 	}
 	for i := range list.Items {
 		item := &list.Items[i]
@@ -509,11 +535,11 @@ func sortedSet(values map[string]struct{}) []string {
 	return names
 }
 
-func applyPipelineStatus(pipeline *rolloutsv1alpha1.PromotionPipeline, hops []rolloutsv1alpha1.PromotionHopStatus, engaged []string) {
+func applyPipelineStatus(pipeline *rolloutsv1alpha1.PromotionPipeline, hops []rolloutsv1alpha1.PromotionHopStatus, engaged []string, failures map[string]error) {
 	pipeline.Status.ObservedGeneration = pipeline.Generation
 	pipeline.Status.Hops = hops
 	ready, readyReason, readyMessage := readyCondition(pipeline, engaged)
-	blocked, blockedReason, blockedMessage := blockedCondition(hops)
+	blocked, blockedReason, blockedMessage := blockedCondition(hops, failures)
 	progressing, progressingReason, progressingMessage := progressingCondition(hops)
 	setPipelineCondition(pipeline, rolloutsv1alpha1.PipelineReady, ready, readyReason, readyMessage)
 	setPipelineCondition(pipeline, rolloutsv1alpha1.PipelineBlocked, blocked, blockedReason, blockedMessage)
@@ -537,7 +563,15 @@ func readyCondition(pipeline *rolloutsv1alpha1.PromotionPipeline, engaged []stri
 	return metav1.ConditionFalse, "ClustersNotEngaged", "Not engaged: " + strings.Join(missing, ", ")
 }
 
-func blockedCondition(hops []rolloutsv1alpha1.PromotionHopStatus) (metav1.ConditionStatus, string, string) {
+func blockedCondition(hops []rolloutsv1alpha1.PromotionHopStatus, failures map[string]error) (metav1.ConditionStatus, string, string) {
+	if len(failures) != 0 {
+		names := make([]string, 0, len(failures))
+		for name := range failures {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		return metav1.ConditionTrue, ReasonReadFailed, "Cannot discover CompositionRollouts on: " + strings.Join(names, ", ")
+	}
 	for _, hop := range hops {
 		if hop.Action == ActionBlocked {
 			return metav1.ConditionTrue, "HopBlocked", hop.From + " to " + hop.To + " is blocked: " + hop.Reason

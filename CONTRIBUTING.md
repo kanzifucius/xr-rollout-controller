@@ -61,7 +61,7 @@ make run
 | Flag | Default | Purpose |
 |------|---------|---------|
 | `--environment` | `dev` | Selects `spec.promotion.environments[name]` (or `defaultPolicy`) |
-| `--metrics-aggregate-only` | `false` | Drop per-composition Prometheus labels |
+| `--metrics-aggregate-only` | `false` | [Aggregate rollout metrics by cluster](docs/install.md#prometheus-metrics) |
 
 ```bash
 make docker-build IMG=xr-rollout-controller:dev
