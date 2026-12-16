@@ -65,6 +65,14 @@ XR access is aggregated from ClusterRoles labelled `xp.kanzifucius.io/aggregate-
 
 Helm installs CRDs from `crds/` on the first install and does not upgrade them. After a chart upgrade, apply the `compositionrollouts.crd.yaml` asset from the GitHub Release.
 
+## Controller logs
+
+The controller writes one structured Info line per meaningful transition: rollout started, canary selected, soak started, promotion started, each wave started, pause, abort, complete, and other phase changes. Every line carries `rollout`, `composition`, `cluster`, and `environment`, plus fleet counts such as `totalXRs`, `pendingXRs` / `upgradeCandidates`, `canaryXRs`, `updatedXRs`, `healthyXRs`, `unmanagedXRs`, and the target revision.
+
+Per-XR revision patches are Debug only (`V(1)`). Raise verbosity with the usual controller-runtime zap flags, for example `--zap-log-level=debug`, when you need each patch.
+
+Kubernetes Events on the CompositionRollout object remain the short human summary (`RolloutStarted`, `WaveStarted`, and so on). Use the pod logs when you want counts and revision detail in one place.
+
 ## Release manifests
 
 Each GitHub Release also attaches `install.yaml` and `compositionrollouts.crd.yaml`. `install.yaml` includes the CRDs, RBAC, and the controller Deployment pinned to the release image. It does not set `--environment` (the binary default is `dev`) and it does not include the ValidatingAdmissionPolicy. Use the Helm chart when you need the environment flag and the policy.
