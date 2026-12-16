@@ -126,6 +126,7 @@ nav:
       - Dry run: dry-run.md
   - Architecture:
       - architecture/index.md
+      - Code map: code-map.md
       - Runtime diagram: architecture/runtime.md
       - Rollout flow: architecture/workflow.md
       - Approve sequence: architecture/sequence.md

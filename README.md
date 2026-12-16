@@ -139,17 +139,23 @@ Manual control is via `spec.triggers` (`Start` / `Approve` / `Resume` / `Abort`)
 ## Development layout
 
 ```
-api/v1alpha1/          CompositionRollout CRD types
-cmd/xr-rollout/        xr-rollout CLI and terminal UI
-internal/controller/   reconciler, watches, indexes
-internal/rollout/      pure state machine, canary, health, waves, triggers
-internal/xp/           unstructured Crossplane XR helpers
-internal/metrics/      Prometheus metrics
-charts/                Helm chart
-config/                CRD, RBAC, samples, admission policy
-docs/                  published site (MkDocs) plus design notes
-AGENTS.md              guidelines for coding agents
+api/v1alpha1/                  CompositionRollout + PromotionPipeline types
+cmd/manager/                   controller manager
+cmd/xr-rollout/                xr-rollout CLI and terminal UI
+internal/compositionrollout/   CompositionRollout reconciler, watches, indexes, hub remote
+internal/rollout/              pure state machine, canary, health, waves, triggers
+internal/promotion/            PromotionPipeline reconciler and Start writer
+internal/promotion/hop/        pure hop decision helpers
+internal/clusters/             kubeconfig Secret provider (remote / hub)
+internal/xp/                   unstructured Crossplane XR helpers
+internal/metrics/              Prometheus metrics
+charts/                        Helm chart
+config/                        CRD, RBAC, samples, admission policy
+docs/                          published site (MkDocs) plus design notes
+AGENTS.md                      guidelines for coding agents
 ```
+
+Package roles and dependency direction: [docs/code-map.md](docs/code-map.md).
 
 ## Support and contributing
 

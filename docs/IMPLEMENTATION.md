@@ -19,8 +19,10 @@ M1 API + scaffold landed first, then pure packages (`canary`, `health`, `waves`,
 
 ```
 go build ./...
-go test ./internal/rollout/... ./internal/xp/... ./internal/metrics/... ./internal/controller/...
+go test ./internal/rollout/... ./internal/xp/... ./internal/metrics/... ./internal/compositionrollout/... ./internal/promotion/... ./internal/clusters/...
 make generate manifests
 ```
+
+Package layout: [code-map.md](code-map.md).
 
 Envtest e2e requires Kubebuilder assets (`make envtest`); the suite skips cleanly when they are absent.

@@ -16,6 +16,7 @@ The diagrams are generated from repository-backed Archify candidates under `.arc
 
 ## What the pages leave in prose
 
+- [Code map](../code-map.md) places each Go package and the two CRDs.
 - [CompositionRollout](../crd.md) lists every spec and status field.
 - [Canary, soak, and waves](../canary.md) covers selection, soak, and waves.
 - [Triggers](../triggers.md) covers Start, Resume, and Abort as well as Approve.
