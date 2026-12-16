@@ -59,6 +59,11 @@ func phaseIsMidRollout(p rolloutsv1alpha1.RolloutPhase) bool {
 		rolloutsv1alpha1.PhaseAwaitingApproval,
 		rolloutsv1alpha1.PhasePromoting:
 		return true
+	case rolloutsv1alpha1.PhaseIdle,
+		rolloutsv1alpha1.PhasePaused,
+		rolloutsv1alpha1.PhaseCompleted,
+		rolloutsv1alpha1.PhaseAborted:
+		return false
 	default:
 		return false
 	}
