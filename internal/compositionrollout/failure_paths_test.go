@@ -89,7 +89,7 @@ func TestAcknowledgeEmptyRevisionStartDoesNotReTriggerAndCopiesActor(t *testing.
 		TriggerOutcome:     rollout.TriggerOutcomeApplied,
 	}
 	rev := revisionRecord{name: "db-rev-2", revision: 2, revisions: map[string]int64{"db-rev-1": 1, "db-rev-2": 2}}
-	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, trigger, fleetSnapshot{}, rev); err != nil {
+	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, trigger, fleetSnapshot{}, rev, rolloutForest{}); err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
 	if len(state.AcknowledgedTriggers) != 1 {
@@ -255,7 +255,7 @@ func TestPromoteWaveFailureSetsPhaseBeforePauseAndRecordsEvent(t *testing.T) {
 	u.SetUID(types.UID("uid-a"))
 
 	fleet := observeFleet([]unstructured.Unstructured{u}, state, "rev-2", false)
-	if err := r.promoteWave(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, fleet, "rev-2"); err != nil {
+	if err := r.promoteWave(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, fleet, "rev-2", rolloutForest{}); err != nil {
 		t.Fatalf("promoteWave: %v", err)
 	}
 	if state.Phase != rolloutsv1alpha1.PhasePaused || state.PhaseBeforePause != rolloutsv1alpha1.PhasePromoting {
@@ -366,7 +366,7 @@ func TestSourceRevisionRefreshesOnNewCycleAndBreaksTiesDeterministically(t *test
 	}
 	out := rollout.Output{Phase: rolloutsv1alpha1.PhaseCanarying, StartRollout: true}
 	fleet := observeFleet([]unstructured.Unstructured{a, b}, state, "rev-3", true)
-	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, nil, fleet, revisionRecord{name: "rev-3", revision: 3, revisions: revs}); err != nil {
+	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, nil, fleet, revisionRecord{name: "rev-3", revision: 3, revisions: revs}, rolloutForest{}); err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
 	if state.SourceRevision.Name != "rev-a" {

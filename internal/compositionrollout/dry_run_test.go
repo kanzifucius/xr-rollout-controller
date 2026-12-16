@@ -99,7 +99,7 @@ func TestPatchCanariesDryRunLeavesTheXRUntouched(t *testing.T) {
 
 	managed := []unstructured.Unstructured{*xr}
 	fleet := observeFleet(managed, state, "rev-new", true)
-	err := r.patchCanaries(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, fleet.byKey, "rev-new")
+	err := r.patchCanaries(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, fleet.byKey, "rev-new", rolloutForest{})
 	if err != nil {
 		t.Fatalf("patchCanaries: %v", err)
 	}
@@ -244,7 +244,7 @@ func TestApplyTransitionDryRunCompletionDoesNotPublishCompleted(t *testing.T) {
 		DryRun:         &rolloutsv1alpha1.DryRunStatus{Active: true},
 	}
 	out := rollout.Output{Phase: rolloutsv1alpha1.PhaseCompleted, MarkCompleted: true}
-	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, nil, fleetSnapshot{}, revisionRecord{name: "rev-9", revision: 9})
+	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, nil, fleetSnapshot{}, revisionRecord{name: "rev-9", revision: 9}, rolloutForest{})
 	if err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestAbortKeepsTheDryRunLogAndDoesNotNeedAClient(t *testing.T) {
 		AcknowledgeTrigger: true,
 		TriggerOutcome:     rollout.TriggerOutcomeApplied,
 	}
-	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, trigger, fleetSnapshot{}, revisionRecord{})
+	err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb.example.org"}, state, out, trigger, fleetSnapshot{}, revisionRecord{}, rolloutForest{})
 	if err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}

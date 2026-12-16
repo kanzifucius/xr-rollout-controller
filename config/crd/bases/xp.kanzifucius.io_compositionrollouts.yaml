@@ -452,6 +452,22 @@ spec:
                   while a rollout is in flight: Restart (abandon and retarget the newest,
                   default) or Queue (finish the current rollout first).
                 type: string
+              ordering:
+                allOf:
+                - enum:
+                  - OwnerTree
+                  - Flat
+                - enum:
+                  - OwnerTree
+                  - Flat
+                default: OwnerTree
+                description: |-
+                  Ordering selects canary and wave units. OwnerTree (default) chooses
+                  roots whose ownerReferences do not point at another Manual XR in this
+                  CompositionRollout fleet, and upgrades each root with its dependents.
+                  Flat chooses individual XRs (legacy UID-hash canary and alphabetical
+                  waves). OwnerRefs outside this fleet are ignored; those XRs are roots.
+                type: string
               promotion:
                 description: PromotionSpec maps environment names to post-soak behaviour.
                 properties:
