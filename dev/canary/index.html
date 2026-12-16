@@ -1467,6 +1467,7 @@
 <p>A failed wave pauses with <code>WaveUnhealthy</code>. When every wave is healthy the phase becomes <code>Completed</code>, then <code>Idle</code>.</p>
 <h2 id="pause">Pause<a class="headerlink" href="#pause" title="Permanent link">&para;</a></h2>
 <p>While <code>Paused</code>, the controller writes no further revision refs for that composition. <code>spec.suspend: true</code> pauses everything with reason <code>Suspended</code> and ignores triggers until it is cleared.</p>
+<p>A failure that is local to one composition (canary or wave health, a bad XR patch, or list/discover of that Composition and its XR type) pauses <strong>that</strong> composition only. Other compositions on the same <code>CompositionRollout</code> keep going. <code>CompositionUnavailable</code> is set when the controller cannot list revisions, resolve the XR GVK, watch, or list XRs for that composition (or when listing Compositions for <code>apiGroups</code> fails). That reason clears on the next reconcile that succeeds for that composition — no <code>Resume</code> required. <code>CredentialDenied</code> still needs <code>Resume</code>. Overlap and <code>spec.suspend</code> still pause every composition on the object.</p>
 <p>There is no automatic rollback. <a href="../triggers/">Triggers</a> covers Resume and Abort. The diagram of this path is <a href="../architecture/workflow/">Rollout flow</a>.</p>
 
 
