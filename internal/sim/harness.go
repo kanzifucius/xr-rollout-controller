@@ -59,11 +59,11 @@ func DefaultConfig() Config {
 
 // Result is the outcome of one seeded run.
 type Result struct {
-	Seed      int64
-	Steps     int
-	Trace     *Trace
-	Err       error
-	Quiet     bool // ended in Idle/Completed/Aborted (or legitimately paused)
+	Seed       int64
+	Steps      int
+	Trace      *Trace
+	Err        error
+	Quiet      bool // ended in Idle/Completed/Aborted (or legitimately paused)
 	FinalPhase rolloutsv1alpha1.RolloutPhase
 }
 
@@ -88,11 +88,7 @@ func Run(seed int64, cfg Config) Result {
 		res.Steps = step + 1
 		prev = snapshotRevs(w)
 
-		forceReconcile, err := applyEnvEvent(w, rng, cfg, tr)
-		if err != nil {
-			res.Err = err
-			return res
-		}
+		forceReconcile := applyEnvEvent(w, rng, cfg, tr)
 
 		// Optional duplicated reconcile (watch redelivery).
 		dup := rng.Float64() < 0.1
@@ -169,7 +165,7 @@ func fleetOnLatest(w *World) bool {
 
 // applyEnvEvent mutates the world. forceReconcile is true when the event must
 // be observed by the controller in the same step (overlap / suspend).
-func applyEnvEvent(w *World, rng *rand.Rand, cfg Config, tr *Trace) (forceReconcile bool, err error) {
+func applyEnvEvent(w *World, rng *rand.Rand, cfg Config, tr *Trace) (forceReconcile bool) {
 	switch rng.Intn(10) {
 	case 0:
 		if w.LatestRevNum < cfg.MaxRev {
@@ -236,7 +232,7 @@ func applyEnvEvent(w *World, rng *rand.Rand, cfg Config, tr *Trace) (forceReconc
 		w.addRevision()
 		tr.Event("env.new_revision", w.LatestRevName)
 	}
-	return forceReconcile, nil
+	return forceReconcile
 }
 
 func reconcileWithRetries(w *World, rng *rand.Rand, faults FaultConfig, tr *Trace, maxTries int) {

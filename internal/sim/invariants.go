@@ -116,6 +116,13 @@ func invCanaryBound(w *World, st *rolloutsv1alpha1.CompositionRolloutState) erro
 				return fmt.Errorf("InvCanaryBound: non-canary %s already on target %s before Promoting", xr.Name, target)
 			}
 		}
+	case rolloutsv1alpha1.PhaseIdle,
+		rolloutsv1alpha1.PhasePromoting,
+		rolloutsv1alpha1.PhasePaused,
+		rolloutsv1alpha1.PhaseCompleted,
+		rolloutsv1alpha1.PhaseAborted:
+		// Canary bound applies only before Promoting.
+	default:
 	}
 	if st.Phase == rolloutsv1alpha1.PhasePromoting && st.Wave.Current > 0 {
 		// Each completed wave advances Current; batch sizing is enforced inside
@@ -142,6 +149,14 @@ func invPromotionGate(st *rolloutsv1alpha1.CompositionRolloutState) error {
 			// when a canary set existed.
 			return fmt.Errorf("InvPromotionGate: %s with canaries but SoakEndsAt unset", st.Phase)
 		}
+	case rolloutsv1alpha1.PhaseIdle,
+		rolloutsv1alpha1.PhaseCanarying,
+		rolloutsv1alpha1.PhaseSoaking,
+		rolloutsv1alpha1.PhasePaused,
+		rolloutsv1alpha1.PhaseCompleted,
+		rolloutsv1alpha1.PhaseAborted:
+		// Gate check applies only at AwaitingApproval / Promoting.
+	default:
 	}
 	return nil
 }
@@ -156,8 +171,14 @@ func invNoConcurrentOwnership(w *World, st *rolloutsv1alpha1.CompositionRolloutS
 		rolloutsv1alpha1.PhaseAwaitingApproval,
 		rolloutsv1alpha1.PhasePromoting:
 		return fmt.Errorf("InvNoConcurrentActiveOwnership: mid-rollout phase %s while overlap claims %s", st.Phase, compName)
+	case rolloutsv1alpha1.PhaseIdle,
+		rolloutsv1alpha1.PhasePaused,
+		rolloutsv1alpha1.PhaseCompleted,
+		rolloutsv1alpha1.PhaseAborted:
+		return nil
+	default:
+		return nil
 	}
-	return nil
 }
 
 func invRevisionsNeverDecrease(w *World, prev revSnapshot) error {
@@ -192,6 +213,11 @@ func isQuietTerminal(st *rolloutsv1alpha1.CompositionRolloutState) bool {
 	case rolloutsv1alpha1.PhasePaused:
 		return st.PauseReason != nil && (st.PauseReason.Reason == rolloutsv1alpha1.PauseReasonSuspended ||
 			st.PauseReason.Reason == rolloutsv1alpha1.PauseReasonOverlap)
+	case rolloutsv1alpha1.PhaseCanarying,
+		rolloutsv1alpha1.PhaseSoaking,
+		rolloutsv1alpha1.PhaseAwaitingApproval,
+		rolloutsv1alpha1.PhasePromoting:
+		return false
 	default:
 		return false
 	}

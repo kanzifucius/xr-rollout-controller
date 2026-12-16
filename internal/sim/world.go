@@ -63,12 +63,12 @@ type XRState struct {
 
 // World is the shared cluster snapshot the reconciler reads and patches.
 type World struct {
-	XRs            []XRState
-	LatestRevName  string
-	LatestRevNum   int64
-	AllRevisions   map[string]int64 // name -> number (kept for mid-rollout history)
-	Primary        *rolloutsv1alpha1.CompositionRollout
-	Overlap        *rolloutsv1alpha1.CompositionRollout // nil when inactive
+	XRs           []XRState
+	LatestRevName string
+	LatestRevNum  int64
+	AllRevisions  map[string]int64 // name -> number (kept for mid-rollout history)
+	Primary       *rolloutsv1alpha1.CompositionRollout
+	Overlap       *rolloutsv1alpha1.CompositionRollout // nil when inactive
 	CanaryLimit   int32
 	WaveBatchSize int32
 	SimClock      time.Time // used for XR condition lastTransitionTime
