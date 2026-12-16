@@ -4,13 +4,14 @@
 
 In hub mode set `spec.cluster`. Leave `kubeconfigSecretRef` unset to use a Secret of that same name, or set `kubeconfigSecretRef.name` when this rollout needs its own Secret. Both are hub only. The sample below is a local-mode object: `spec.cluster` is empty.
 
-XRs are in scope when `spec.crossplane.compositionRef.name` matches a listed composition and `compositionUpdatePolicy` is `Manual`. An optional `xrSelector` narrows that set by namespace or labels.
+XRs are in scope when `spec.crossplane.compositionRef.name` matches a governed composition and `compositionUpdatePolicy` is `Manual`. An optional `xrSelector` narrows that set by namespace or labels. Governed compositions come from `spec.compositions`, from `spec.apiGroups` discovery, or both. At least one of those lists must be set.
 
 ## Spec
 
 | Field | Role |
 |-------|------|
-| `compositions` | Composition names to govern. At least one. Optional [`xrSelector`](#which-xrs-a-composition-governs) narrows the fleet. |
+| `compositions` | Composition names to govern. Optional when `apiGroups` is set. Optional [`xrSelector`](#which-xrs-a-composition-governs) narrows the fleet. |
+| `apiGroups` | XR API groups used to discover Compositions by `compositeTypeRef`. See [API groups](#api-groups). |
 | `cluster` | Logical cluster and the promotion key. Required in hub mode. Empty in local mode. |
 | `kubeconfigSecretRef` | Hub mode only. Secret that holds the kubeconfig. `name` is required when the ref is set. `namespace` defaults to the controller namespace. Unset means the Secret name is `cluster`. |
 | `suspend` | Pauses every in-flight rollout and ignores new revisions until cleared. |
@@ -30,11 +31,31 @@ The controller does not write `compositionUpdatePolicy`, `compositionRef`, label
 
 `compositions[].xrSelector.labelSelector` and `canary.labelSelector` are both a standard Kubernetes label selector. `matchLabels` and `matchExpressions` are ANDed. Each `matchLabels` entry is an `In` match on that single value. `matchExpressions[].operator` is `In`, `NotIn`, `Exists`, or `DoesNotExist`. `In` and `NotIn` take a non-empty `values` list. `Exists` and `DoesNotExist` take an empty one.
 
+### API groups
+
+`apiGroups` discovers Compositions whose `spec.compositeTypeRef.apiVersion` group matches. Each match is governed like an explicit composition entry, with its own revision stream and `status.rollouts[]` entry. Explicit `compositions` win when the same name appears in both places.
+
+| Field | Role |
+|-------|------|
+| `name` | XR API group, for example `bob.platform.com`. |
+| `match` | `Exact` (default) or `DNSSubtree`. |
+| `xrSelector` | Optional narrow applied to every Composition expanded from this entry. |
+
+`Exact` matches only that group. `DNSSubtree` also matches DNS children such as `star.bob.platform.com` under `bob.platform.com`, and the apex itself. It does not match `notbob.platform.com`.
+
+```yaml
+apiGroups:
+  - name: bob.platform.com
+    match: DNSSubtree
+```
+
+`status.governedCompositions` lists the expanded Composition names. `status.discoveredAPIGroups` lists the XR API groups that matched. Label one aggregate ClusterRole per discovered group so the controller can list and patch those XR types.
+
 ### Which XRs a composition governs
 
 `xrSelector` is optional and sits on top of the composition ref. A Manual XR is in that composition's fleet only when:
 
-- `spec.crossplane.compositionRef.name` equals `compositions[].name`
+- `spec.crossplane.compositionRef.name` equals a governed composition name
 - `compositionUpdatePolicy` is `Manual`
 - `xrSelector.namespaces`, when set, includes the XR's namespace
 - `xrSelector.labelSelector`, when set, matches the XR's labels

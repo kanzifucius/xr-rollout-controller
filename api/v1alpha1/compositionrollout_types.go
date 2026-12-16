@@ -107,14 +107,35 @@ type TriggerAction string
 // DryRunStage is Canary or Wave.
 type DryRunStage string
 
+// APIGroupMatch selects how spec.apiGroups[].name matches an XR API group.
+// Exact matches only that group. DNSSubtree also matches DNS children
+// (star.bob.platform.com under bob.platform.com) and the apex itself.
+// +kubebuilder:validation:Enum=Exact;DNSSubtree
+type APIGroupMatch string
+
+const (
+	APIGroupMatchExact      APIGroupMatch = "Exact"
+	APIGroupMatchDNSSubtree APIGroupMatch = "DNSSubtree"
+)
+
 // CompositionRolloutSpec defines how revisions of a set of compositions are
 // rolled out to the XRs that reference them.
+// +kubebuilder:validation:XValidation:rule="(has(self.compositions) && size(self.compositions) > 0) || (has(self.apiGroups) && size(self.apiGroups) > 0)",message="at least one of compositions or apiGroups must be set"
 type CompositionRolloutSpec struct {
 	// Compositions governed by this rollout config. XRs are selected by
 	// spec.crossplane.compositionRef.name matching one of these entries and
-	// compositionUpdatePolicy == Manual.
+	// compositionUpdatePolicy == Manual. Optional when apiGroups is set.
+	// +optional
 	// +kubebuilder:validation:MinItems=1
-	Compositions []CompositionTarget `json:"compositions"`
+	Compositions []CompositionTarget `json:"compositions,omitempty"`
+
+	// APIGroups discovers Compositions whose compositeTypeRef API group
+	// matches. Each matching Composition is governed like an entry in
+	// compositions, with its own revision stream. Explicit compositions
+	// win when the same name appears in both places.
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	APIGroups []APIGroupTarget `json:"apiGroups,omitempty"`
 
 	// Cluster is the logical cluster and the promotion key.
 	// Leave it empty when the object lives on that cluster.
@@ -204,6 +225,24 @@ type CompositionTarget struct {
 	Name string `json:"name"`
 
 	// XRSelector optionally narrows the governed XRs further.
+	// +optional
+	XRSelector *XRSelector `json:"xrSelector,omitempty"`
+}
+
+// APIGroupTarget selects Compositions by XR API group.
+type APIGroupTarget struct {
+	// Name is the XR API group, for example bob.platform.com.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// Match controls Exact (default) or DNSSubtree matching.
+	// +kubebuilder:validation:Enum=Exact;DNSSubtree
+	// +kubebuilder:default=Exact
+	// +optional
+	Match APIGroupMatch `json:"match,omitempty"`
+
+	// XRSelector optionally narrows every Composition expanded from this group.
 	// +optional
 	XRSelector *XRSelector `json:"xrSelector,omitempty"`
 }
@@ -412,6 +451,19 @@ type CompositionRolloutStatus struct {
 	// +listMapKey=composition
 	// +optional
 	Rollouts []CompositionRolloutState `json:"rollouts,omitempty"`
+
+	// GovernedCompositions is the expanded set of Composition names this
+	// rollout currently governs (explicit compositions plus apiGroups
+	// discovery). Sorted. Used by the promoter and for overlap checks.
+	// +optional
+	// +listType=set
+	GovernedCompositions []string `json:"governedCompositions,omitempty"`
+
+	// DiscoveredAPIGroups lists XR API groups that matched spec.apiGroups
+	// during the last expand. Sorted. Operators use this to label RBAC.
+	// +optional
+	// +listType=set
+	DiscoveredAPIGroups []string `json:"discoveredAPIGroups,omitempty"`
 
 	// NotificationMisses records webhook calls that failed or timed out.
 	// The controller does not retry them and does not pause the rollout.

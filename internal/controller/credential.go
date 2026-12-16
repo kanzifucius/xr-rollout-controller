@@ -63,8 +63,14 @@ func credentialFailure(src ClusterSource, name string) string {
 func (r *CompositionRolloutReconciler) writeCredentialPause(ctx context.Context, cr *rolloutsv1alpha1.CompositionRollout, message string) (ctrl.Result, error) {
 	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
 	cr.Status.ObservedGeneration = cr.Generation
-	for i := range cr.Spec.Compositions {
-		st := findCompositionState(&cr.Status, cr.Spec.Compositions[i].Name)
+	names := claimedCompositionNames(cr)
+	if len(names) == 0 {
+		for i := range cr.Spec.Compositions {
+			names = append(names, cr.Spec.Compositions[i].Name)
+		}
+	}
+	for _, name := range names {
+		st := findCompositionState(&cr.Status, name)
 		if st.Phase != rolloutsv1alpha1.PhasePaused {
 			prev := st.Phase
 			if prev == "" {
@@ -106,6 +112,33 @@ func clearCredentialUnavailable(cr *rolloutsv1alpha1.CompositionRollout) {
 		st.PhaseBeforePause = ""
 		st.PauseReason = nil
 	}
+}
+
+func (r *CompositionRolloutReconciler) writeExpandCredentialDenied(
+	ctx context.Context,
+	cc clusterClients,
+	cr *rolloutsv1alpha1.CompositionRollout,
+	beforeRollouts []rolloutsv1alpha1.CompositionRolloutState,
+	beforeStatus *rolloutsv1alpha1.CompositionRolloutStatus,
+	err error,
+) (ctrl.Result, error) {
+	names := claimedCompositionNames(cr)
+	if len(names) == 0 {
+		for i := range cr.Spec.Compositions {
+			names = append(names, cr.Spec.Compositions[i].Name)
+		}
+	}
+	for _, name := range names {
+		st := findCompositionState(&cr.Status, name)
+		_ = r.noteCredentialDenied(cc, cr, rolloutsv1alpha1.CompositionTarget{Name: name}, st, err)
+	}
+	cr.Status.ObservedGeneration = cr.Generation
+	updateRolloutConditions(cr)
+	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
+	if uerr := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); uerr != nil {
+		return ctrl.Result{}, uerr
+	}
+	return ctrl.Result{RequeueAfter: periodicRequeue}, nil
 }
 
 func pauseReasonForPatch(err error) string {

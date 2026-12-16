@@ -57,6 +57,94 @@ spec:
               CompositionRolloutSpec defines how revisions of a set of compositions are
               rolled out to the XRs that reference them.
             properties:
+              apiGroups:
+                description: |-
+                  APIGroups discovers Compositions whose compositeTypeRef API group
+                  matches. Each matching Composition is governed like an entry in
+                  compositions, with its own revision stream. Explicit compositions
+                  win when the same name appears in both places.
+                items:
+                  description: APIGroupTarget selects Compositions by XR API group.
+                  properties:
+                    match:
+                      allOf:
+                      - enum:
+                        - Exact
+                        - DNSSubtree
+                      - enum:
+                        - Exact
+                        - DNSSubtree
+                      default: Exact
+                      description: Match controls Exact (default) or DNSSubtree matching.
+                      type: string
+                    name:
+                      description: Name is the XR API group, for example bob.platform.com.
+                      maxLength: 253
+                      minLength: 1
+                      type: string
+                    xrSelector:
+                      description: XRSelector optionally narrows every Composition
+                        expanded from this group.
+                      properties:
+                        labelSelector:
+                          description: |-
+                            A label selector is a label query over a set of resources. The result of matchLabels and
+                            matchExpressions are ANDed. An empty label selector matches all objects. A null
+                            label selector matches no objects.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        namespaces:
+                          items:
+                            type: string
+                          type: array
+                      type: object
+                  required:
+                  - name
+                  type: object
+                minItems: 1
+                type: array
               autoStart:
                 default: true
                 description: |-
@@ -163,7 +251,7 @@ spec:
                 description: |-
                   Compositions governed by this rollout config. XRs are selected by
                   spec.crossplane.compositionRef.name matching one of these entries and
-                  compositionUpdatePolicy == Manual.
+                  compositionUpdatePolicy == Manual. Optional when apiGroups is set.
                 items:
                   description: CompositionTarget names a Composition and optional
                     XR narrowing.
@@ -515,11 +603,14 @@ spec:
                 type: object
             required:
             - canary
-            - compositions
             - promotion
             - soak
             - waves
             type: object
+            x-kubernetes-validations:
+            - message: at least one of compositions or apiGroups must be set
+              rule: (has(self.compositions) && size(self.compositions) > 0) || (has(self.apiGroups)
+                && size(self.apiGroups) > 0)
           status:
             description: CompositionRolloutStatus is the observed state.
             properties:
@@ -583,6 +674,23 @@ spec:
                 x-kubernetes-list-map-keys:
                 - type
                 x-kubernetes-list-type: map
+              discoveredAPIGroups:
+                description: |-
+                  DiscoveredAPIGroups lists XR API groups that matched spec.apiGroups
+                  during the last expand. Sorted. Operators use this to label RBAC.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+              governedCompositions:
+                description: |-
+                  GovernedCompositions is the expanded set of Composition names this
+                  rollout currently governs (explicit compositions plus apiGroups
+                  discovery). Sorted. Used by the promoter and for overlap checks.
+                items:
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
               notificationMisses:
                 description: |-
                   NotificationMisses records webhook calls that failed or timed out.

@@ -91,8 +91,17 @@ func (r *PromoterReconciler) hubCatalog(ctx context.Context, pipeline *rolloutsv
 		if _, ok := wanted[name]; !ok {
 			continue
 		}
+		compNames := make([]string, 0, len(item.Spec.Compositions)+len(item.Status.GovernedCompositions))
 		for j := range item.Spec.Compositions {
-			comp := item.Spec.Compositions[j].Name
+			compNames = append(compNames, item.Spec.Compositions[j].Name)
+		}
+		compNames = append(compNames, item.Status.GovernedCompositions...)
+		seen := map[string]struct{}{}
+		for _, comp := range compNames {
+			if _, ok := seen[comp]; ok {
+				continue
+			}
+			seen[comp] = struct{}{}
 			key := name + "\x00" + comp
 			if prev, ok := claimed[key]; ok {
 				return hopSource{}, fmt.Errorf("cluster %s composition %s: claimed by %s and %s", name, comp, prev, item.Name)
@@ -123,7 +132,7 @@ func hubRolloutForComposition(ctx context.Context, cl client.Client, clusterName
 	var found *rolloutsv1alpha1.CompositionRollout
 	for i := range list.Items {
 		item := &list.Items[i]
-		if item.Spec.Cluster != clusterName || !governs(item.Spec, composition) {
+		if item.Spec.Cluster != clusterName || !governs(item.Spec, item.Status.GovernedCompositions, composition) {
 			continue
 		}
 		if found != nil {

@@ -493,6 +493,9 @@ func collectRollouts(ctx context.Context, cl client.Client, clusterName string, 
 		for _, composition := range item.Spec.Compositions {
 			names[composition.Name] = struct{}{}
 		}
+		for _, composition := range item.Status.GovernedCompositions {
+			names[composition] = struct{}{}
+		}
 	}
 	return nil
 }
