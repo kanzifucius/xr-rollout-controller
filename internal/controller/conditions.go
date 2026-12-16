@@ -18,26 +18,16 @@ package controller
 
 import (
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 func setCondition(conds *[]metav1.Condition, condType string, status metav1.ConditionStatus, reason, message string) {
-	now := metav1.Now()
-	for i := range *conds {
-		if (*conds)[i].Type == condType {
-			(*conds)[i].Status = status
-			(*conds)[i].Reason = reason
-			(*conds)[i].Message = message
-			(*conds)[i].LastTransitionTime = now
-			return
-		}
-	}
-	*conds = append(*conds, metav1.Condition{
-		Type:               condType,
-		Status:             status,
-		Reason:             reason,
-		Message:            message,
-		LastTransitionTime: now,
+	meta.SetStatusCondition(conds, metav1.Condition{
+		Type:    condType,
+		Status:  status,
+		Reason:  reason,
+		Message: message,
 	})
 }
 

@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"sync"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -89,6 +90,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 	}
 
 	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
+	beforeStatus := cr.Status.DeepCopy()
 	if cc.clientID != "" {
 		clearCredentialUnavailable(cr)
 	}
@@ -109,7 +111,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		}
 		updateRolloutConditions(cr)
 		r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
-		if err := cc.apiClient().Status().Update(ctx, cr); err != nil {
+		if err := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
 			return ctrl.Result{}, err
 		}
 		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "%s", message)
@@ -148,11 +150,20 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 	cr.Status.ObservedGeneration = cr.Generation
 	updateRolloutConditions(cr)
 	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
-	if err := cc.apiClient().Status().Update(ctx, cr); err != nil {
+	if err := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
 		return ctrl.Result{}, err
 	}
 
 	return ctrl.Result{RequeueAfter: minRequeue}, nil
+}
+
+// updateStatusIfChanged skips the write when nothing changed, so an idle reconcile
+// does not bump resourceVersion and requeue itself.
+func updateStatusIfChanged(ctx context.Context, c client.Client, cr *rolloutsv1alpha1.CompositionRollout, before *rolloutsv1alpha1.CompositionRolloutStatus) error {
+	if equality.Semantic.DeepEqual(before, &cr.Status) {
+		return nil
+	}
+	return c.Status().Update(ctx, cr)
 }
 
 func (r *CompositionRolloutReconciler) detectOverlap(ctx context.Context, cc clusterClients, cr *rolloutsv1alpha1.CompositionRollout) (bool, string, error) {
