@@ -23,7 +23,7 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 `Count` and `Percent` order candidates by a hash of the XR UID, with namespace and name as the tie-break, so the same XRs are chosen across restarts. `preferredNamespaces` draws from those namespaces first, in list order, and is ignored for `LabelSelector`. Those two strategies do not read `canary.labelSelector`.
 
-The chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. A deleted canary shrinks the set. If the set becomes empty during soak, the rollout pauses.
+The chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside `xrSelector`) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with `CanarySetEmpty`.
 
 ## LabelSelector strategy
 

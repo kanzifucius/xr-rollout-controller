@@ -51,7 +51,7 @@ Switch on `RolloutPhase`, `TriggerAction`, `PromotionPolicy`, `CanaryStrategy`, 
 ## Behaviour that must stay true
 
 - `spec.apiGroups` discovers Compositions by `compositeTypeRef` API group. `Exact` (default) matches one group; `DNSSubtree` also matches DNS children (`star.bob.platform.com` under `bob.platform.com`) and the apex, never a bare suffix (`notbob.platform.com`). Explicit `spec.compositions` win on name clash. Each discovered Composition keeps its own revision stream. `status.governedCompositions` / `status.discoveredAPIGroups` record the expand. At least one of `compositions` or `apiGroups` must be set.
-- Canary membership is frozen in `status.rollouts[].canary.selected`. Do not recompute it mid-rollout.
+- Canary membership is frozen in `status.rollouts[].canary.selected`. Do not recompute it mid-rollout. Drop members that leave the live Manual fleet (deleted, Automatic, or out of selector); if the set empties mid-rollout, pause with `CanarySetEmpty`.
 - `Count` and `Percent` selection is a hash of the XR UID, with namespace and name as the tie-break. `preferredNamespaces` is ignored for `LabelSelector`.
 - Soak health is `Ready` and `Synced` both `True`, and stable since the soak started. A mid-window flip to `False` fails that XR.
 - `--environment` selects `spec.promotion.environments[name]`. A missing key uses `defaultPolicy`, which defaults to `ManualApproval`.

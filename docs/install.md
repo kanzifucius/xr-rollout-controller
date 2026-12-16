@@ -67,7 +67,7 @@ Helm installs CRDs from `crds/` on the first install and does not upgrade them. 
 
 ## Controller logs
 
-The controller writes one structured Info line per meaningful transition: rollout started, canary selected, soak started, promotion started, each wave started, pause, abort, complete, and other phase changes. Every line carries `rollout`, `composition`, `cluster`, and `environment`, plus fleet counts such as `totalXRs`, `pendingXRs` / `upgradeCandidates`, `canaryXRs`, `updatedXRs`, `healthyXRs`, `unmanagedXRs`, and the target revision.
+The controller writes one structured Info line per meaningful transition: rollout started, canary selected, canary shrunk (members left the fleet), soak started, promotion started, each wave started, pause, abort, complete, and other phase changes. Every line carries `rollout`, `composition`, `cluster`, and `environment`, plus fleet counts such as `totalXRs`, `pendingXRs` / `upgradeCandidates`, `canaryXRs`, `updatedXRs`, `healthyXRs`, `unmanagedXRs`, and the target revision. At debug verbosity (`-v=1`) each reconcile also logs the XR GVK and listed/managed/unmanaged counts.
 
 Per-XR revision patches are Debug only (`V(1)`). Raise verbosity with the usual controller-runtime zap flags, for example `--zap-log-level=debug`, when you need each patch.
 

@@ -105,6 +105,22 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 
 	metrics.SetXRCounts(cc.cluster, cr.Name, target.Name, int32(len(managed)), state.UpdatedXRs, state.HealthyXRs, state.UnmanagedXRs, r.MetricsAggregateOnly)
 
+	logger := rolloutLogger(ctx, cc, cr, target.Name)
+	logger.V(1).Info("listed XR fleet",
+		"gvk", gvk.String(),
+		"listedXRs", len(xrs),
+		"managedXRs", len(managed),
+		"unmanagedXRs", len(unmanaged),
+		"updatedXRs", len(updated),
+		"pendingXRs", len(pending),
+		"canaryXRs", len(state.Canary.Selected),
+	)
+
+	if r.reconcileCanaryShrink(ctx, cc, cr, target, state, managed, gvk) {
+		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		return res, nil
+	}
+
 	trigger := rollout.FindPendingTrigger(cr.Spec.Triggers, state.AcknowledgedTriggers, target.Name)
 
 	if cr.Spec.Suspend {
@@ -424,6 +440,7 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		"canaryXRs", len(refs),
 		"fleetXRs", len(managed),
 		"targetRevision", state.TargetRevision.Name,
+		"selected", refsLog(refs),
 	)
 	return nil
 }
