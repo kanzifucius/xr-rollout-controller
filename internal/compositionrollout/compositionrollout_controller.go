@@ -137,6 +137,18 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		return ctrl.Result{RequeueAfter: periodicRequeue}, nil
 	}
 
+	var forest rolloutForest
+	if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+		built, err := r.buildRolloutForest(ctx, cc, cr, targets)
+		if err != nil {
+			if credentialDenied(err) {
+				return r.writeExpandCredentialDenied(ctx, cc, cr, beforeStatus, err)
+			}
+			return r.writeGovernedExpandFailed(ctx, cc, cr, beforeStatus, err)
+		}
+		forest = built
+	}
+
 	minRequeue := periodicRequeue
 	for i := range targets {
 		target := targets[i]
@@ -147,7 +159,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		clearIdlePause(state, rolloutsv1alpha1.PauseReasonOverlap)
 		clearIdlePause(state, rolloutsv1alpha1.PauseReasonSuspended)
 
-		compRes := r.reconcileComposition(ctx, cc, cr, target, state)
+		compRes := r.reconcileComposition(ctx, cc, cr, target, state, forest)
 		if compRes.requeueAfter > 0 && compRes.requeueAfter < minRequeue {
 			minRequeue = compRes.requeueAfter
 		}

@@ -11,19 +11,28 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 `autoStart: true` (the default) enters `Canarying` when a newer revision appears. `onNewRevision: Restart` drops an in-flight target and starts again on the newest revision. `Queue` finishes the current rollout first.
 
+## Fleet ordering
+
+`spec.ordering` is `OwnerTree` (default) or `Flat`.
+
+| Ordering | Unit of work |
+|----------|--------------|
+| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout` fleet. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count roots. Selecting a root patches that XR and its fleet dependents (each to its own composition's target revision), parent first. Soak waits until the **entire tree** is Ready and Synced; unhealthy budget is still in roots. OwnerRefs outside this fleet are ignored, so those XRs are roots. A composition whose Manual XRs are all dependents of other compositions on the same object does not pause with `CanarySetEmpty`; it waits for parent trees to move them. |
+| `Flat` | Individual XRs (legacy behaviour). |
+
 ## Canary selection
 
 `spec.canary.strategy` is one of:
 
 | Strategy | Behaviour |
 |----------|-----------|
-| `LabelSelector` | The XRs that match [`canary.labelSelector`](#labelselector-strategy) are the canary set. An empty match pauses with `CanarySetEmpty`. |
-| `Count` | A fixed number of XRs. |
-| `Percent` | A percentage of the fleet, rounded up, minimum 1. |
+| `LabelSelector` | The candidates that match [`canary.labelSelector`](#labelselector-strategy) are the canary set. An empty match pauses with `CanarySetEmpty`. |
+| `Count` | A fixed number of candidates (XRs when `Flat`, roots when `OwnerTree`). |
+| `Percent` | A percentage of the candidate set, rounded up, minimum 1. |
 
 `Count` and `Percent` order candidates by a hash of the XR UID, with namespace and name as the tie-break, so the same XRs are chosen across restarts. `preferredNamespaces` draws from those namespaces first, in list order, and is ignored for `LabelSelector`. Those two strategies do not read `canary.labelSelector`.
 
-The chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside `xrSelector`) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with `CanarySetEmpty`.
+The chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. Under `OwnerTree` that list is the frozen **roots**. A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside `xrSelector`) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with `CanarySetEmpty`.
 
 ## LabelSelector strategy
 
@@ -49,13 +58,13 @@ A dry run records those patches in `status.rollouts[].dryRun.wouldUpdate` and do
 
 ## Soak
 
-`spec.soak.duration` (default `30m`) is how long every canary must hold `Ready=True` and `Synced=True`. Health means the conditions are currently `True` and their `lastTransitionTime` is at or before the soak start, so a flip to `False` during the window fails that XR even if it recovers.
+`spec.soak.duration` (default `30m`) is how long every canary must hold `Ready=True` and `Synced=True`. Health means the conditions are currently `True` and their `lastTransitionTime` is at or before the soak start, so a flip to `False` during the window fails that XR even if it recovers. Under `OwnerTree`, each canary root is healthy only when every Manual member of its tree is Ready and Synced and stable.
 
-`maxUnhealthy` (default `0`) is how many unhealthy canaries are tolerated. `stabilisationTimeout` (default `30m`) bounds how long the controller waits for canaries to become healthy the first time. Exceeding either pauses the rollout. Already-updated XRs stay on the new revision.
+`maxUnhealthy` (default `0`) is how many unhealthy canaries (roots under `OwnerTree`) are tolerated. `stabilisationTimeout` (default `30m`) bounds how long the controller waits for canaries to become healthy the first time. Exceeding either pauses the rollout. Already-updated XRs stay on the new revision.
 
 ## Waves
 
-After the gate, the remainder moves in waves. `waves.batchSize` is an integer or a percentage string such as `"10%"`. `maxConcurrentUpdates` (default 20) caps in-flight patches. `waveSoak` (default `5m`) is the health hold between waves, with its own `maxUnhealthy` (default `0`).
+After the gate, the remainder moves in waves. `waves.batchSize` is an integer or a percentage string such as `"10%"` of remaining candidates (XRs or roots). `maxConcurrentUpdates` (default 20) caps in-flight patches. `waveSoak` (default `5m`) is the health hold between waves, with its own `maxUnhealthy` (default `0`).
 
 A failed wave pauses with `WaveUnhealthy`. The last wave must also pass its full health hold. `wave.total` is an estimate: if pending XRs leave the governed fleet, the controller finishes once the remaining XRs are on target and healthy. It records the actual wave count on completion.
 

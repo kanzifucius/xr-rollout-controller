@@ -18,6 +18,27 @@ package v1alpha1
 
 import "testing"
 
+func TestFleetOrderingDefault(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		spec CompositionRolloutSpec
+		want FleetOrdering
+	}{
+		{name: "omitted", spec: CompositionRolloutSpec{}, want: FleetOrderingOwnerTree},
+		{name: "flat", spec: CompositionRolloutSpec{Ordering: FleetOrderingFlat}, want: FleetOrderingFlat},
+		{name: "ownerTree", spec: CompositionRolloutSpec{Ordering: FleetOrderingOwnerTree}, want: FleetOrderingOwnerTree},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tc.spec.FleetOrdering(); got != tc.want {
+				t.Fatalf("FleetOrdering() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestDryRunEnabled(t *testing.T) {
 	t.Parallel()
 	on := true

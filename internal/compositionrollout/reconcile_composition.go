@@ -58,6 +58,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	target rolloutsv1alpha1.CompositionTarget,
 	state *rolloutsv1alpha1.CompositionRolloutState,
+	forest rolloutForest,
 ) compositionReconcileResult {
 	res := compositionReconcileResult{requeueAfter: periodicRequeue}
 
@@ -97,7 +98,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	managed, unmanaged := partitionFleet(xrs, target)
 	state.TotalXRs = int32(len(managed)) + unmanaged
 	state.UnmanagedXRs = unmanaged
-	fleet := observeFleet(managed, state, activeRev, cr.Spec.DryRunEnabled())
+	fleet := observeFleetOrdered(managed, state, activeRev, cr.Spec.DryRunEnabled(), cr.Spec.FleetOrdering(), forest, target.Name)
 
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
 	logger.V(1).Info("listed XR fleet",
@@ -108,6 +109,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		"updatedXRs", state.UpdatedXRs,
 		"pendingXRs", len(managed)-int(state.UpdatedXRs),
 		"canaryXRs", len(state.Canary.Selected),
+		"ordering", string(cr.Spec.FleetOrdering()),
 	)
 
 	if r.reconcileCanaryShrink(ctx, cc, cr, target, state, fleet.byKey, gvk) {
@@ -141,7 +143,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	fleet.evaluateHealth(&in, state, &cr.Spec)
 	out := rollout.Transition(in)
 
-	if err := r.applyTransition(ctx, cc, cr, target, state, out, trigger, fleet, latest); err != nil {
+	if err := r.applyTransition(ctx, cc, cr, target, state, out, trigger, fleet, latest, forest); err != nil {
 		// applyTransition should isolate operational failures itself. Keep a
 		// belt-and-braces pause so siblings still get a status write.
 		r.noteCompositionUnavailable(cc, cr, target, state, err)
@@ -162,6 +164,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	trigger *rolloutsv1alpha1.RolloutTrigger,
 	fleet fleetSnapshot,
 	latest revisionRecord,
+	forest rolloutForest,
 ) error {
 	if out.MarkCompleted {
 		state.Wave.Total = state.Wave.Current
@@ -234,7 +237,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		if cr.Spec.DryRunEnabled() {
 			state.DryRun = rollout.ResetSimulationLog(state.DryRun, cr.Spec.Promotion.PromotionPolicyFor(cc.environment))
 		}
-		if err := r.startCanaries(ctx, cc, cr, target, state, fleet); err != nil {
+		if err := r.startCanaries(ctx, cc, cr, target, state, fleet, forest); err != nil {
 			r.noteCompositionUnavailable(cc, cr, target, state, err)
 			return nil
 		}
@@ -300,9 +303,9 @@ func (r *CompositionRolloutReconciler) applyTransition(
 
 	switch state.Phase {
 	case rolloutsv1alpha1.PhaseCanarying:
-		return r.patchCanaries(ctx, cc, cr, target, state, fleet.byKey, patchRev)
+		return r.patchCanaries(ctx, cc, cr, target, state, fleet.byKey, patchRev, forest)
 	case rolloutsv1alpha1.PhasePromoting:
-		return r.promoteWave(ctx, cc, cr, target, state, fleet, patchRev)
+		return r.promoteWave(ctx, cc, cr, target, state, fleet, patchRev, forest)
 	case rolloutsv1alpha1.PhaseIdle,
 		rolloutsv1alpha1.PhaseSoaking,
 		rolloutsv1alpha1.PhaseAwaitingApproval,
@@ -355,16 +358,43 @@ func (r *CompositionRolloutReconciler) startCanaries(
 	target rolloutsv1alpha1.CompositionTarget,
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	fleet fleetSnapshot,
+	forest rolloutForest,
 ) error {
 	managed := fleet.managed
-	candidates := make([]rollout.Candidate, 0, len(managed))
-	for i := range managed {
-		u := &managed[i]
-		candidates = append(candidates, rollout.Candidate{
-			Namespace: u.GetNamespace(),
-			Name:      u.GetName(),
-			UID:       string(u.GetUID()),
-		})
+	var candidates []rollout.Candidate
+	flatCandidates := func() []rollout.Candidate {
+		out := make([]rollout.Candidate, 0, len(managed))
+		for i := range managed {
+			u := &managed[i]
+			out = append(out, rollout.Candidate{
+				Namespace: u.GetNamespace(),
+				Name:      u.GetName(),
+				UID:       string(u.GetUID()),
+			})
+		}
+		return out
+	}
+	switch cr.Spec.FleetOrdering() {
+	case rolloutsv1alpha1.FleetOrderingOwnerTree:
+		candidates = forest.forest.RootsForComposition(target.Name)
+		if len(candidates) == 0 && len(managed) > 0 {
+			inForest := false
+			for i := range managed {
+				if _, ok := forest.forest.FindByRef(managed[i].GetNamespace(), managed[i].GetName()); ok {
+					inForest = true
+					break
+				}
+			}
+			if !inForest {
+				// Forest was not built (or empty); treat every managed XR as a root.
+				candidates = flatCandidates()
+			}
+		}
+	case rolloutsv1alpha1.FleetOrderingFlat:
+		candidates = flatCandidates()
+	default:
+		_ = impossibleFleetOrdering(cr.Spec.FleetOrdering())
+		candidates = flatCandidates()
 	}
 
 	labelMatch := func(c rollout.Candidate) bool {
@@ -390,6 +420,15 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		return err
 	}
 	if len(selected) == 0 {
+		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree && len(managed) > 0 {
+			// All members are dependents of roots on other compositions.
+			state.Canary = rolloutsv1alpha1.CanaryStatus{}
+			rolloutLogger(ctx, cc, cr, target.Name).Info("canary skipped: dependent-only composition",
+				"fleetXRs", len(managed),
+				"targetRevision", state.TargetRevision.Name,
+			)
+			return nil
+		}
 		r.pauseComposition(cc, cr, target.Name, state, rolloutsv1alpha1.PauseReasonCanarySetEmpty, "no XRs matched canary selection")
 		return nil
 	}
@@ -399,9 +438,14 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		refs = append(refs, rolloutsv1alpha1.XRRef{Namespace: selected[i].Namespace, Name: selected[i].Name})
 	}
 	state.Canary = rolloutsv1alpha1.CanaryStatus{Selected: refs}
-	cc.recorder.Eventf(cr, "Normal", "CanarySelected", "composition %s selected %d canaries", target.Name, len(refs))
+	unit := "canaries"
+	if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+		unit = "canary roots"
+	}
+	cc.recorder.Eventf(cr, "Normal", "CanarySelected", "composition %s selected %d %s", target.Name, len(refs), unit)
 	rolloutLogger(ctx, cc, cr, target.Name).Info("canary selected",
 		"strategy", string(cr.Spec.Canary.Strategy),
+		"ordering", string(cr.Spec.FleetOrdering()),
 		"canaryXRs", len(refs),
 		"fleetXRs", len(managed),
 		"targetRevision", state.TargetRevision.Name,
@@ -418,41 +462,72 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	managed xrIndex,
 	revName string,
+	forest rolloutForest,
 ) error {
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
 	var firstErr error
 	var failedRefs []string
 	for _, ref := range state.Canary.Selected {
-		u := managed[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)]
-		if u == nil {
-			continue
-		}
-		if cr.Spec.DryRunEnabled() && rollout.IsSimulated(state.Simulation(), ref.Namespace, ref.Name, revName) {
-			continue
-		}
-		if !cr.Spec.DryRunEnabled() && xp.GetCompositionRevisionRef(u) == revName {
-			continue
-		}
-		logger.V(1).Info("patching XR revision", "xr", ref.String(), "revision", revName, "stage", "Canary")
-		added, err := applyRevision(cr.Spec.DryRunEnabled(), state, ref, revName, rolloutsv1alpha1.DryRunStageCanary, 0, func() error {
-			return r.patchXRRevision(ctx, cc, u, revName)
-		})
-		if err != nil {
-			metrics.IncUpdateErrors(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
-			failedRefs = append(failedRefs, ref.String())
-			if firstErr == nil {
-				firstErr = err
+		members := []rollout.Candidate{{Namespace: ref.Namespace, Name: ref.Name}}
+		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+			node, ok := forest.forest.FindByRef(ref.Namespace, ref.Name)
+			if ok {
+				members = forest.forest.Expand(node.Candidate)
 			}
-			logger.Error(err, "patch canary XR", "xr", ref.String())
-			continue
 		}
-		if cr.Spec.DryRunEnabled() {
-			if added && cc.recorder != nil {
-				cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", target.Name, ref.String(), revName)
+		for _, member := range members {
+			memberRef := rolloutsv1alpha1.XRRef{Namespace: member.Namespace, Name: member.Name}
+			key := rolloutsv1alpha1.XRKey(member.Namespace, member.Name)
+			u := managed[key]
+			memberRev := revName
+			memberComp := target.Name
+			if u == nil && cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+				u = forest.byKey[key]
+				if comp, ok := forest.compByKey[key]; ok {
+					memberComp = comp
+				}
+				if rev, ok := forest.revisionByComposition[memberComp]; ok && rev != "" {
+					memberRev = rev
+				} else {
+					continue
+				}
 			}
-			continue
+			if u == nil {
+				continue
+			}
+			if memberComp != target.Name && cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+				// Cross-composition dependent: patch against that composition's
+				// revision stream, recorded on the parent composition's dry-run log.
+			} else if memberComp != target.Name {
+				continue
+			}
+			if cr.Spec.DryRunEnabled() && rollout.IsSimulated(state.Simulation(), memberRef.Namespace, memberRef.Name, memberRev) {
+				continue
+			}
+			if !cr.Spec.DryRunEnabled() && xp.GetCompositionRevisionRef(u) == memberRev {
+				continue
+			}
+			logger.V(1).Info("patching XR revision", "xr", memberRef.String(), "revision", memberRev, "stage", "Canary", "composition", memberComp)
+			added, err := applyRevision(cr.Spec.DryRunEnabled(), state, memberRef, memberRev, rolloutsv1alpha1.DryRunStageCanary, 0, func() error {
+				return r.patchXRRevision(ctx, cc, u, memberRev)
+			})
+			if err != nil {
+				metrics.IncUpdateErrors(cc.cluster, cr.Name, memberComp, r.MetricsAggregateOnly)
+				failedRefs = append(failedRefs, memberRef.String())
+				if firstErr == nil {
+					firstErr = err
+				}
+				logger.Error(err, "patch canary XR", "xr", memberRef.String())
+				continue
+			}
+			if cr.Spec.DryRunEnabled() {
+				if added && cc.recorder != nil {
+					cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", memberComp, memberRef.String(), memberRev)
+				}
+				continue
+			}
+			metrics.IncUpdates(cc.cluster, cr.Name, memberComp, r.MetricsAggregateOnly)
 		}
-		metrics.IncUpdates(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
 	}
 	if firstErr != nil {
 		r.pausePatchBatch(ctx, cc, cr, target.Name, state, firstErr, failedRefs)
@@ -479,6 +554,7 @@ func (r *CompositionRolloutReconciler) promoteWave(
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	fleet fleetSnapshot,
 	revName string,
+	forest rolloutForest,
 ) error {
 	if state.Wave.WaveEndsAt != nil && time.Now().Before(state.Wave.WaveEndsAt.Time) {
 		return nil
@@ -490,20 +566,65 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		return nil
 	}
 
+	type patchJob struct {
+		ref      rolloutsv1alpha1.XRRef
+		u        *unstructured.Unstructured
+		revision string
+		comp     string
+	}
+	jobs := make([]patchJob, 0, len(wave))
+	for i := range wave {
+		c := wave[i]
+		members := []rollout.Candidate{c}
+		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+			node, ok := forest.forest.FindByRef(c.Namespace, c.Name)
+			if ok {
+				members = forest.forest.Expand(node.Candidate)
+			} else if c.UID != "" {
+				members = forest.forest.Expand(c)
+			}
+		}
+		for _, member := range members {
+			key := rolloutsv1alpha1.XRKey(member.Namespace, member.Name)
+			u := fleet.byKey[key]
+			comp := target.Name
+			memberRev := revName
+			if u == nil && cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+				u = forest.byKey[key]
+				if name, ok := forest.compByKey[key]; ok {
+					comp = name
+				}
+				if rev, ok := forest.revisionByComposition[comp]; ok && rev != "" {
+					memberRev = rev
+				} else {
+					continue
+				}
+			}
+			if u == nil {
+				continue
+			}
+			jobs = append(jobs, patchJob{
+				ref:      rolloutsv1alpha1.XRRef{Namespace: member.Namespace, Name: member.Name},
+				u:        u,
+				revision: memberRev,
+				comp:     comp,
+			})
+		}
+	}
+
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
+	waveNo := state.Wave.Current + 1
 	if cr.Spec.DryRunEnabled() {
-		for i := range wave {
-			c := wave[i]
-			ref := rolloutsv1alpha1.XRRef{Namespace: c.Namespace, Name: c.Name}
-			added, err := applyRevision(true, state, ref, revName, rolloutsv1alpha1.DryRunStageWave, state.Wave.Current+1, func() error {
+		for _, job := range jobs {
+			added, err := applyRevision(true, state, job.ref, job.revision, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
 				return nil
 			})
 			if err != nil {
-				r.pausePatchBatch(ctx, cc, cr, target.Name, state, err, []string{ref.String()})
+				r.pausePatchBatch(ctx, cc, cr, target.Name, state, err, []string{job.ref.String()})
 				return nil
 			}
 			if added && cc.recorder != nil {
-				cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", target.Name, ref.String(), revName)
+				cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", job.comp, job.ref.String(), job.revision)
 			}
 		}
 	} else {
@@ -512,41 +633,35 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		var mu sync.Mutex
 		var firstErr error
 		var failedRefs []string
-		waveNo := state.Wave.Current + 1
-		for i := range wave {
-			c := wave[i]
+		for i := range jobs {
+			job := jobs[i]
 			if err := sem.Acquire(ctx, 1); err != nil {
 				wg.Wait()
 				r.pauseComposition(cc, cr, target.Name, state, pauseReasonForPatch(err), fmt.Sprintf("wave concurrency: %v", err))
 				return nil
 			}
 			wg.Add(1)
-			go func(c rollout.Candidate) {
+			go func(job patchJob) {
 				defer wg.Done()
 				defer sem.Release(1)
-				u, ok := fleet.byKey[rolloutsv1alpha1.XRKey(c.Namespace, c.Name)]
-				if !ok {
-					return
-				}
-				ref := rolloutsv1alpha1.XRRef{Namespace: c.Namespace, Name: c.Name}
 				logger.V(1).Info("patching XR revision",
-					"xr", ref.String(), "revision", revName, "stage", "Wave", "wave", waveNo)
-				_, err := applyRevision(false, state, ref, revName, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
-					return r.patchXRRevision(ctx, cc, u, revName)
+					"xr", job.ref.String(), "revision", job.revision, "stage", "Wave", "wave", waveNo, "composition", job.comp)
+				_, err := applyRevision(false, state, job.ref, job.revision, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
+					return r.patchXRRevision(ctx, cc, job.u, job.revision)
 				})
 				if err != nil {
-					metrics.IncUpdateErrors(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
+					metrics.IncUpdateErrors(cc.cluster, cr.Name, job.comp, r.MetricsAggregateOnly)
 					mu.Lock()
-					failedRefs = append(failedRefs, ref.String())
+					failedRefs = append(failedRefs, job.ref.String())
 					if firstErr == nil {
 						firstErr = err
 					}
 					mu.Unlock()
-					logger.Error(err, "patch wave XR", "xr", ref.String())
+					logger.Error(err, "patch wave XR", "xr", job.ref.String())
 					return
 				}
-				metrics.IncUpdates(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
-			}(c)
+				metrics.IncUpdates(cc.cluster, cr.Name, job.comp, r.MetricsAggregateOnly)
+			}(job)
 		}
 		wg.Wait()
 		if firstErr != nil {
@@ -569,6 +684,7 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		"waveSize", len(wave),
 		"remainingPending", len(fleet.pendingWave) - len(wave),
 		"waveEndsAt", end.Format(time.RFC3339),
+		"ordering", string(cr.Spec.FleetOrdering()),
 	}, fleetLogValues(state, len(fleet.pendingWave)-len(wave))...)...)
 	return nil
 }

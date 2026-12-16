@@ -44,6 +44,9 @@ const (
 	CanaryStrategyCount         CanaryStrategy = "Count"
 	CanaryStrategyPercent       CanaryStrategy = "Percent"
 
+	FleetOrderingOwnerTree FleetOrdering = "OwnerTree"
+	FleetOrderingFlat      FleetOrdering = "Flat"
+
 	PromotionAutoPromote    PromotionPolicy = "AutoPromote"
 	PromotionManualApproval PromotionPolicy = "ManualApproval"
 
@@ -92,6 +95,11 @@ type RolloutPhase string
 // CanaryStrategy selects how the canary subset is chosen.
 // +kubebuilder:validation:Enum=LabelSelector;Count;Percent
 type CanaryStrategy string
+
+// FleetOrdering controls whether canary and wave units are individual XRs
+// or ownerReference roots within this CompositionRollout fleet.
+// +kubebuilder:validation:Enum=OwnerTree;Flat
+type FleetOrdering string
 
 // PromotionPolicy controls post-soak promotion behaviour.
 // +kubebuilder:validation:Enum=AutoPromote;ManualApproval
@@ -177,6 +185,16 @@ type CompositionRolloutSpec struct {
 	// +kubebuilder:default=Restart
 	// +optional
 	OnNewRevision NewRevisionPolicy `json:"onNewRevision,omitempty"`
+
+	// Ordering selects canary and wave units. OwnerTree (default) chooses
+	// roots whose ownerReferences do not point at another Manual XR in this
+	// CompositionRollout fleet, and upgrades each root with its dependents.
+	// Flat chooses individual XRs (legacy UID-hash canary and alphabetical
+	// waves). OwnerRefs outside this fleet are ignored; those XRs are roots.
+	// +kubebuilder:validation:Enum=OwnerTree;Flat
+	// +kubebuilder:default=OwnerTree
+	// +optional
+	Ordering FleetOrdering `json:"ordering,omitempty"`
 
 	Canary    CanarySpec    `json:"canary"`
 	Soak      SoakSpec      `json:"soak"`
@@ -676,6 +694,18 @@ func (s *CompositionRolloutSpec) AutoStartEnabled() bool {
 		return true
 	}
 	return *s.AutoStart
+}
+
+// FleetOrdering returns the effective fleet ordering (default OwnerTree).
+func (s *CompositionRolloutSpec) FleetOrdering() FleetOrdering {
+	switch s.Ordering {
+	case FleetOrderingFlat:
+		return FleetOrderingFlat
+	case FleetOrderingOwnerTree, "":
+		return FleetOrderingOwnerTree
+	default:
+		return FleetOrderingOwnerTree
+	}
 }
 
 // DryRunEnabled reports whether this object is simulating. Nil is false.

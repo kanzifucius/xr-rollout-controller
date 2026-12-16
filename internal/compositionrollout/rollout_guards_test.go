@@ -97,7 +97,7 @@ func TestMissingTargetDoesNotPatch(t *testing.T) {
 			if tc.phase == rolloutsv1alpha1.PhasePaused {
 				state.PhaseBeforePause = rolloutsv1alpha1.PhasePromoting
 			}
-			r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state)
+			r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state, rolloutForest{})
 			want := rollout.TriggerOutcomeStale
 			if tc.action == rolloutsv1alpha1.TriggerAbort {
 				want = rollout.TriggerOutcomeApplied
@@ -142,7 +142,7 @@ func TestPromotionCompletesFromLiveFleet(t *testing.T) {
 			state := &rolloutsv1alpha1.CompositionRolloutState{Composition: "db", Phase: rolloutsv1alpha1.PhaseIdle}
 			step := func() {
 				r.Client = patches
-				r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state)
+				r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state, rolloutForest{})
 			}
 			for _, phase := range []rolloutsv1alpha1.RolloutPhase{
 				rolloutsv1alpha1.PhaseCanarying, rolloutsv1alpha1.PhaseSoaking, rolloutsv1alpha1.PhasePromoting,
@@ -215,7 +215,7 @@ func TestPromotionChecksHealthBeforeCompletion(t *testing.T) {
 				setReadySynced(xr, false, true)
 			}
 			r := fleetReconciler("new", xr)
-			r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state)
+			r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state, rolloutForest{})
 			if state.Phase != rolloutsv1alpha1.PhasePaused || state.CompletedAt != nil || state.PauseReason == nil ||
 				state.PauseReason.Reason != rolloutsv1alpha1.PauseReasonWaveUnhealthy {
 				t.Fatalf("unhealthy completion = %#v", state)

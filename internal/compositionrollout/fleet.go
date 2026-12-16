@@ -38,9 +38,49 @@ type fleetSnapshot struct {
 	canaryItems   []rollout.HealthItem
 	patchedCanary int
 	waveItems     []rollout.HealthItem
+	// ownerTree is true only when observation used the OwnerTree path.
+	ownerTree bool
 }
 
 func observeFleet(
+	managed []unstructured.Unstructured,
+	state *rolloutsv1alpha1.CompositionRolloutState,
+	revision string,
+	dryRun bool,
+) fleetSnapshot {
+	return observeFleetOrdered(managed, state, revision, dryRun, rolloutsv1alpha1.FleetOrderingFlat, rolloutForest{}, "")
+}
+
+func observeFleetOrdered(
+	managed []unstructured.Unstructured,
+	state *rolloutsv1alpha1.CompositionRolloutState,
+	revision string,
+	dryRun bool,
+	ordering rolloutsv1alpha1.FleetOrdering,
+	rf rolloutForest,
+	composition string,
+) fleetSnapshot {
+	if ordering != rolloutsv1alpha1.FleetOrderingOwnerTree {
+		return observeFleetFlat(managed, state, revision, dryRun)
+	}
+	if len(managed) > 0 {
+		inForest := false
+		for i := range managed {
+			if _, ok := rf.forest.FindByRef(managed[i].GetNamespace(), managed[i].GetName()); ok {
+				inForest = true
+				break
+			}
+		}
+		if !inForest {
+			return observeFleetFlat(managed, state, revision, dryRun)
+		}
+	}
+	f := observeFleetOwnerTree(managed, state, revision, dryRun, rf, composition)
+	f.ownerTree = true
+	return f
+}
+
+func observeFleetFlat(
 	managed []unstructured.Unstructured, state *rolloutsv1alpha1.CompositionRolloutState, revision string, dryRun bool,
 ) fleetSnapshot {
 	f := fleetSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
@@ -48,15 +88,7 @@ func observeFleet(
 	for _, ref := range state.Canary.Selected {
 		canaries[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = true
 	}
-	var simulated map[string]bool
-	if dryRun {
-		simulated = make(map[string]bool, len(state.Simulation()))
-		for _, update := range state.Simulation() {
-			if update.Revision == revision {
-				simulated[rolloutsv1alpha1.XRKey(update.Namespace, update.Name)] = true
-			}
-		}
-	}
+	simulated := simulatedKeys(state, revision, dryRun)
 
 	state.HealthyXRs, state.UpdatedXRs = 0, 0
 	state.Canary.Healthy, state.Canary.Unhealthy = 0, 0
@@ -96,6 +128,168 @@ func observeFleet(
 	return f
 }
 
+func observeFleetOwnerTree(
+	managed []unstructured.Unstructured,
+	state *rolloutsv1alpha1.CompositionRolloutState,
+	revision string,
+	dryRun bool,
+	rf rolloutForest,
+	composition string,
+) fleetSnapshot {
+	f := fleetSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
+	simulated := simulatedKeys(state, revision, dryRun)
+	updatedKeys := make(map[string]bool, len(managed))
+
+	state.HealthyXRs, state.UpdatedXRs = 0, 0
+	state.Canary.Healthy, state.Canary.Unhealthy = 0, 0
+	for i := range managed {
+		u := &managed[i]
+		key := rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())
+		f.byKey[key] = u
+		item := healthItemForXR(u)
+		if item.ReadyTrue && item.SyncedTrue {
+			state.HealthyXRs++
+		}
+		live := xp.GetCompositionRevisionRef(u) == revision
+		if live {
+			state.UpdatedXRs++
+		}
+		updatedKeys[key] = live || simulated[key]
+	}
+
+	canaryRoots := resolveCanaryRoots(state.Canary.Selected, f.byKey, rf)
+	for _, root := range canaryRoots {
+		observeOwnerTreeCanary(&f, state, rf, composition, root, updatedKeys)
+	}
+
+	observeOwnerTreeWaves(&f, state, rf, composition, canaryRoots, updatedKeys)
+	return f
+}
+
+func resolveCanaryRoots(
+	selected []rolloutsv1alpha1.XRRef,
+	byKey xrIndex,
+	rf rolloutForest,
+) map[string]rollout.Candidate {
+	canaryRoots := make(map[string]rollout.Candidate, len(selected))
+	for _, ref := range selected {
+		key := rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)
+		node, ok := rf.forest.FindByRef(ref.Namespace, ref.Name)
+		if !ok {
+			if u := byKey[key]; u != nil {
+				canaryRoots[key] = rollout.Candidate{Namespace: ref.Namespace, Name: ref.Name, UID: string(u.GetUID())}
+			}
+			continue
+		}
+		canaryRoots[key] = node.Candidate
+	}
+	return canaryRoots
+}
+
+func treeUpdated(members []rollout.Candidate, updatedKeys map[string]bool) bool {
+	for _, c := range members {
+		if !updatedKeys[rolloutsv1alpha1.XRKey(c.Namespace, c.Name)] {
+			return false
+		}
+	}
+	return true
+}
+
+func treeHealthItems(members []rollout.Candidate, local, fleet xrIndex) []rollout.HealthItem {
+	items := make([]rollout.HealthItem, 0, len(members))
+	for _, c := range members {
+		ck := rolloutsv1alpha1.XRKey(c.Namespace, c.Name)
+		u := local[ck]
+		if u == nil {
+			u = fleet[ck]
+		}
+		if u == nil {
+			items = append(items, rollout.HealthItem{})
+			continue
+		}
+		items = append(items, healthItemForXR(u))
+	}
+	return items
+}
+
+func sameCompositionTree(rf rolloutForest, root rollout.Candidate, composition string) []rollout.Candidate {
+	sameComp := rf.forest.ExpandComposition(root, composition)
+	if len(sameComp) == 0 {
+		return []rollout.Candidate{{Namespace: root.Namespace, Name: root.Name, UID: root.UID}}
+	}
+	return sameComp
+}
+
+func fullTree(rf rolloutForest, root rollout.Candidate, fallback []rollout.Candidate) []rollout.Candidate {
+	full := rf.forest.Expand(root)
+	if len(full) == 0 {
+		return fallback
+	}
+	return full
+}
+
+func observeOwnerTreeCanary(
+	f *fleetSnapshot,
+	state *rolloutsv1alpha1.CompositionRolloutState,
+	rf rolloutForest,
+	composition string,
+	root rollout.Candidate,
+	updatedKeys map[string]bool,
+) {
+	sameComp := sameCompositionTree(rf, root, composition)
+	if treeUpdated(sameComp, updatedKeys) {
+		f.patchedCanary++
+	}
+	agg := rollout.AggregateHealth(treeHealthItems(fullTree(rf, root, sameComp), f.byKey, rf.byKey))
+	if agg.ReadyTrue && agg.SyncedTrue {
+		state.Canary.Healthy++
+	} else {
+		state.Canary.Unhealthy++
+	}
+	if state.Phase == rolloutsv1alpha1.PhaseSoaking {
+		f.canaryItems = append(f.canaryItems, agg)
+	}
+}
+
+func observeOwnerTreeWaves(
+	f *fleetSnapshot,
+	state *rolloutsv1alpha1.CompositionRolloutState,
+	rf rolloutForest,
+	composition string,
+	canaryRoots map[string]rollout.Candidate,
+	updatedKeys map[string]bool,
+) {
+	for _, root := range rf.forest.RootsForComposition(composition) {
+		key := rolloutsv1alpha1.XRKey(root.Namespace, root.Name)
+		if _, isCanary := canaryRoots[key]; isCanary {
+			continue
+		}
+		sameComp := sameCompositionTree(rf, root, composition)
+		if !treeUpdated(sameComp, updatedKeys) {
+			f.pendingWave = append(f.pendingWave, root)
+			continue
+		}
+		if state.Phase == rolloutsv1alpha1.PhasePromoting {
+			f.waveItems = append(f.waveItems, rollout.AggregateHealth(
+				treeHealthItems(fullTree(rf, root, sameComp), f.byKey, rf.byKey),
+			))
+		}
+	}
+}
+
+func simulatedKeys(state *rolloutsv1alpha1.CompositionRolloutState, revision string, dryRun bool) map[string]bool {
+	if !dryRun {
+		return nil
+	}
+	simulated := make(map[string]bool, len(state.Simulation()))
+	for _, update := range state.Simulation() {
+		if update.Revision == revision {
+			simulated[rolloutsv1alpha1.XRKey(update.Namespace, update.Name)] = true
+		}
+	}
+	return simulated
+}
+
 func healthItemForXR(u *unstructured.Unstructured) rollout.HealthItem {
 	_, ready, synced := xp.IsReadyAndSynced(u)
 	item := rollout.HealthItem{}
@@ -124,13 +318,22 @@ func (f fleetSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1
 			}
 			in.CanaryFailed = in.CanaryFailed || now.Sub(state.StartedAt.Time) > timeout
 		}
+	} else if f.ownerTree && len(f.managed) > 0 {
+		// Dependent-only: parents drive patches; enter soak once the fleet is current.
+		in.CanaryAllPatched = int(state.UpdatedXRs) == len(f.managed)
 	}
-	if end := state.SoakEndsAt; state.Phase == rolloutsv1alpha1.PhaseSoaking && end != nil && len(f.canaryItems) > 0 {
-		start := end.Time.Add(-spec.Soak.Duration.Duration)
-		state.Canary.Healthy, state.Canary.Unhealthy, in.SoakFailed = rollout.EvaluateSoak(f.canaryItems, start, spec.Soak.MaxUnhealthy)
-		if !now.Before(end.Time) {
-			in.SoakFailed = int32(len(f.canaryItems))-state.Canary.Healthy > spec.Soak.MaxUnhealthy
-			in.SoakPassed = !in.SoakFailed
+	if end := state.SoakEndsAt; state.Phase == rolloutsv1alpha1.PhaseSoaking && end != nil {
+		if len(f.canaryItems) == 0 {
+			if !now.Before(end.Time) {
+				in.SoakPassed = true
+			}
+		} else {
+			start := end.Time.Add(-spec.Soak.Duration.Duration)
+			state.Canary.Healthy, state.Canary.Unhealthy, in.SoakFailed = rollout.EvaluateSoak(f.canaryItems, start, spec.Soak.MaxUnhealthy)
+			if !now.Before(end.Time) {
+				in.SoakFailed = int32(len(f.canaryItems))-state.Canary.Healthy > spec.Soak.MaxUnhealthy
+				in.SoakPassed = !in.SoakFailed
+			}
 		}
 	}
 	if state.Phase != rolloutsv1alpha1.PhasePromoting {
@@ -139,11 +342,23 @@ func (f fleetSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1
 	// The original wave estimate is not a completion gate: the live
 	// remainder may have shrunk, or every XR may have been a canary.
 	allUpdated := len(f.waveItems) > 0 && len(f.waveItems) == len(f.managed)
+	if f.ownerTree {
+		// Roots drive waveItems; completion is "no pending roots" and every
+		// managed XR of this composition is on the target (live count).
+		allUpdated = len(f.pendingWave) == 0 && int(state.UpdatedXRs) == len(f.managed)
+		if len(f.managed) == 0 {
+			allUpdated = true
+		}
+	}
 	if end := state.Wave.WaveEndsAt; end != nil {
 		start := end.Time.Add(-spec.Waves.WaveSoak.Duration)
 		healthy, _, failed := rollout.EvaluateSoak(f.waveItems, start, spec.Waves.MaxUnhealthy)
 		elapsed := !now.Before(end.Time)
-		in.WaveFailed = failed || (elapsed && int32(len(f.waveItems))-healthy > spec.Waves.MaxUnhealthy)
+		unhealthyBudget := int32(len(f.waveItems)) - healthy
+		if f.ownerTree && len(f.waveItems) == 0 && allUpdated {
+			unhealthyBudget = 0
+		}
+		in.WaveFailed = failed || (elapsed && unhealthyBudget > spec.Waves.MaxUnhealthy)
 		in.WavesComplete = allUpdated && elapsed && !in.WaveFailed
 	} else if allUpdated {
 		// No wave started. Recheck live health after the approval gate.
