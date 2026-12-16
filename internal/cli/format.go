@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 	"text/tabwriter"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
@@ -206,7 +207,7 @@ func canarySummary(canary *rolloutsv1alpha1.CanaryStatus) string {
 	for i := range canary.Selected {
 		names = append(names, canary.Selected[i].String())
 	}
-	return fmt.Sprintf("%s healthy=%d unhealthy=%d", joinComma(names), canary.Healthy, canary.Unhealthy)
+	return fmt.Sprintf("%s healthy=%d unhealthy=%d", strings.Join(names, ", "), canary.Healthy, canary.Unhealthy)
 }
 
 func onlyComposition(obj *rolloutsv1alpha1.CompositionRollout) string {
@@ -221,18 +222,7 @@ func clusterList(obj *rolloutsv1alpha1.PromotionPipeline) string {
 	for i := range obj.Spec.Clusters {
 		names = append(names, obj.Spec.Clusters[i].Name)
 	}
-	return joinComma(names)
-}
-
-func joinComma(parts []string) string {
-	out := ""
-	for i := range parts {
-		if i > 0 {
-			out += ", "
-		}
-		out += parts[i]
-	}
-	return out
+	return strings.Join(names, ", ")
 }
 
 func dash(value string) string {

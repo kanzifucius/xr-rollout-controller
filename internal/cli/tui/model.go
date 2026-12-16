@@ -76,6 +76,7 @@ const (
 
 type pending struct {
 	action     string
+	row        Row
 	pipeline   string
 	pipelines  []string
 	pipelineAt int
@@ -150,7 +151,11 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.status = msg.err.Error()
 			return m, nil
 		}
+		prevRow, hadPrev := m.selected()
 		m.snap = msg.snap
+		if hadPrev {
+			m.selectRow(prevRow.Rollout, prevRow.Composition)
+		}
 		m.clamp()
 		return m, nil
 	case wroteMsg:
@@ -266,7 +271,7 @@ func (m model) arm(action string) model {
 		m.status = "revision is required"
 		return m
 	}
-	m.confirm = &pending{action: action}
+	m.confirm = &pending{action: action, row: row}
 	return m
 }
 
@@ -285,15 +290,12 @@ func (m model) armSkip() model {
 		m.status = "no PromotionPipeline on this context"
 		return m
 	}
-	m.confirm = &pending{action: string(rolloutsv1alpha1.PromotionTriggerSkip), pipeline: names[0], pipelines: names}
+	m.confirm = &pending{action: string(rolloutsv1alpha1.PromotionTriggerSkip), row: row, pipeline: names[0], pipelines: names}
 	return m
 }
 
 func (m model) write(item pending) tea.Cmd {
-	row, ok := m.selected()
-	if !ok {
-		return nil
-	}
+	row := item.row
 	ctx := m.ctx
 	if ctx == nil {
 		ctx = context.Background()
@@ -340,6 +342,15 @@ func (m model) cyclePipeline(delta int) model {
 	m.confirm.pipelineAt = (m.confirm.pipelineAt + delta + count) % count
 	m.confirm.pipeline = m.confirm.pipelines[m.confirm.pipelineAt]
 	return m
+}
+
+func (m *model) selectRow(rolloutName, composition string) {
+	for i := range m.snap.Rows {
+		if m.snap.Rows[i].Rollout == rolloutName && m.snap.Rows[i].Composition == composition {
+			m.cursor = i
+			return
+		}
+	}
 }
 
 func (m *model) clamp() {
@@ -442,10 +453,7 @@ func (m model) detailView() string {
 }
 
 func (m model) confirmView() string {
-	row, ok := m.selected()
-	if !ok {
-		return "Nothing selected."
-	}
+	row := m.confirm.row
 	if m.confirm.action == string(rolloutsv1alpha1.PromotionTriggerSkip) {
 		return fmt.Sprintf("Append Skip on %s?\ncluster %s\nrevision %s\nrollout %s\n\ny writes this trigger. n cancels.",
 			m.confirm.pipeline, row.Cluster, row.Revision, row.Rollout)

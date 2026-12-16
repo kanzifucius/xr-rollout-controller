@@ -27,13 +27,19 @@ import (
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 )
 
+const (
+	testRolloutName     = "team-payments"
+	testCompositionName = "platformdb.example.org"
+	testRevisionName    = "platformdb.example.org-aaa"
+)
+
 func TestConfirmDoesNotWriteUntilYes(t *testing.T) {
 	t.Parallel()
 	writer := &recordWriter{}
 	m := detailModel(writer)
 
 	view := m.View()
-	for _, want := range []string{"Paused", "CanaryUnhealthy", "payments/db-1", "platformdb.example.org-aaa", "prod"} {
+	for _, want := range []string{"Paused", "CanaryUnhealthy", "payments/db-1", testRevisionName, "prod"} {
 		if !strings.Contains(view, want) {
 			t.Fatalf("detail missing %q:\n%s", want, view)
 		}
@@ -78,7 +84,7 @@ func TestConfirmDoesNotWriteUntilYes(t *testing.T) {
 		t.Fatalf("writes = %#v, want one Abort", writer.rollouts)
 	}
 	got := writer.rollouts[0]
-	if writer.rolloutNames[0] != "team-payments" || got.Action != rolloutsv1alpha1.TriggerAbort || got.Revision != "platformdb.example.org-aaa" || got.Composition != "platformdb.example.org" {
+	if writer.rolloutNames[0] != testRolloutName || got.Action != rolloutsv1alpha1.TriggerAbort || got.Revision != testRevisionName || got.Composition != testCompositionName {
 		t.Fatalf("write = %s %#v", writer.rolloutNames[0], got)
 	}
 }
@@ -108,7 +114,7 @@ func TestSkipConfirmDoesNotWriteUntilYes(t *testing.T) {
 		t.Fatalf("pipeline writes = %#v", writer.pipelines)
 	}
 	got := writer.pipelines[0]
-	if writer.pipelineNames[0] != "environments" || got.Action != rolloutsv1alpha1.PromotionTriggerSkip || got.Cluster != "prod" || got.Revision != "platformdb.example.org-aaa" {
+	if writer.pipelineNames[0] != "environments" || got.Action != rolloutsv1alpha1.PromotionTriggerSkip || got.Cluster != "prod" || got.Revision != testRevisionName {
 		t.Fatalf("skip = %s %#v", writer.pipelineNames[0], got)
 	}
 }
@@ -132,6 +138,60 @@ func TestListIsTheFirstScreen(t *testing.T) {
 	}
 }
 
+func TestRefreshPreservesSelectionAndDoesNotRetargetOpenConfirm(t *testing.T) {
+	t.Parallel()
+	writer := &recordWriter{}
+	m := detailModel(writer)
+
+	// Open an Approve confirmation prompt on team-payments / platformdb.example.org-aaa.
+	next, _ := m.Update(key('a'))
+	m = next.(model)
+	if m.confirm == nil {
+		t.Fatal("expected confirmation prompt")
+	}
+
+	// Background refresh inserts an unrelated rollout at index 0 AND changes revision on team-payments.
+	refreshed := Snapshot{
+		Rows: []Row{
+			{
+				Rollout:     "aaa-other",
+				Composition: "other.example.org",
+				Cluster:     "dev",
+				Phase:       "Idle",
+				Revision:    "other-rev-9",
+			},
+			{
+				Rollout:     testRolloutName,
+				Composition: testCompositionName,
+				Cluster:     "prod",
+				Phase:       "AwaitingApproval",
+				Revision:    "platformdb.example.org-bbb",
+			},
+		},
+	}
+	next, _ = m.Update(loadedMsg{snap: refreshed})
+	m = next.(model)
+
+	// Selection followed team-payments to index 1.
+	if m.cursor != 1 {
+		t.Fatalf("cursor = %d, want 1 (preserved on team-payments)", m.cursor)
+	}
+
+	// Confirming writes the originally armed row & revision, not the shifted/updated snapshot row.
+	next, cmd := m.Update(key('y'))
+	m = next.(model)
+	if cmd == nil {
+		t.Fatal("expected write command on confirm")
+	}
+	_ = cmd()
+	if len(writer.rollouts) != 1 {
+		t.Fatalf("writes = %#v, want 1", writer.rollouts)
+	}
+	if writer.rolloutNames[0] != testRolloutName || writer.rollouts[0].Revision != testRevisionName {
+		t.Fatalf("wrote (%s, %s), want (%s, %s)", writer.rolloutNames[0], writer.rollouts[0].Revision, testRolloutName, testRevisionName)
+	}
+}
+
 func detailModel(writer Writer) model {
 	return model{
 		writer:      writer,
@@ -139,11 +199,11 @@ func detailModel(writer Writer) model {
 		screen:      screenDetail,
 		snap: Snapshot{
 			Rows: []Row{{
-				Rollout:         "team-payments",
-				Composition:     "platformdb.example.org",
+				Rollout:         testRolloutName,
+				Composition:     testCompositionName,
 				Cluster:         "prod",
 				Phase:           "Paused",
-				Revision:        "platformdb.example.org-aaa",
+				Revision:        testRevisionName,
 				PauseReason:     "CanaryUnhealthy",
 				PauseMessage:    "not Ready",
 				Canary:          []string{"payments/db-1"},
