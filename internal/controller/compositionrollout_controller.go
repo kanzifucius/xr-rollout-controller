@@ -18,6 +18,7 @@ package controller
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"sync"
 
@@ -107,7 +108,9 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 
 	overlap, message, err := r.detectOverlap(ctx, cc, cr)
 	if err != nil {
-		return ctrl.Result{}, err
+		// List failure must not skip status: pause known compositions and write.
+		return r.writeGovernedExpandFailed(ctx, cc, cr, beforeRollouts, beforeStatus,
+			fmt.Errorf("list CompositionRollouts for overlap: %w", err))
 	}
 	if overlap {
 		cr.Status.ObservedGeneration = cr.Generation

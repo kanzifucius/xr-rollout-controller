@@ -69,8 +69,8 @@ func TestClientsForMissingEnvironmentDoesNotTouchTheCluster(t *testing.T) {
 		t.Fatal("expected error")
 	}
 	var cred *credentialUnavailableError
-	if errors.As(err, &cred) {
-		t.Fatal("missing environment was treated as a missing secret")
+	if !errors.As(err, &cred) {
+		t.Fatalf("error = %v, want credentialUnavailableError", err)
 	}
 	if stub.gets != 0 {
 		t.Fatalf("Get calls = %d", stub.gets)

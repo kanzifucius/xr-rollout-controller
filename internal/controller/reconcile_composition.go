@@ -19,9 +19,10 @@ package controller
 import (
 	"context"
 	"fmt"
+	"strings"
+	"sync"
 	"time"
 
-	"golang.org/x/sync/errgroup"
 	"golang.org/x/sync/semaphore"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -139,7 +140,13 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 
 	targetMissing, err := targetRevisionMissing(ctx, cc, target.Name, state)
 	if err != nil {
-		return res, err
+		if r.noteCredentialDenied(cc, cr, target, state, err) {
+			metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+			return res, nil
+		}
+		r.noteCompositionUnavailable(cc, cr, target, state, err)
+		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		return res, nil
 	}
 
 	in := rollout.Input{
@@ -169,7 +176,11 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	out := rollout.Transition(in)
 
 	if err := r.applyTransition(ctx, cc, cr, target, state, out, trigger, managed, pending, latest); err != nil {
-		return res, err
+		// applyTransition should isolate operational failures itself. Keep a
+		// belt-and-braces pause so siblings still get a status write.
+		r.noteCompositionUnavailable(cc, cr, target, state, err)
+		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		return res, nil
 	}
 
 	metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
@@ -247,7 +258,11 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	if out.StartRollout {
 		revMap, err := buildRevisionMap(ctx, cc, target.Name)
 		if err != nil {
-			return err
+			if r.noteCredentialDenied(cc, cr, target, state, err) {
+				return nil
+			}
+			r.noteCompositionUnavailable(cc, cr, target, state, err)
+			return nil
 		}
 		state.TargetRevision = rolloutsv1alpha1.RevisionInfo{Name: latest.name, Revision: latest.revision}
 		if state.SourceRevision.Name == "" {
@@ -262,7 +277,8 @@ func (r *CompositionRolloutReconciler) applyTransition(
 			state.DryRun = rollout.ResetSimulationLog(state.DryRun, cr.Spec.Promotion.PromotionPolicyFor(cc.environment))
 		}
 		if err := r.startCanaries(ctx, cc, cr, target, state, managed); err != nil {
-			return err
+			r.noteCompositionUnavailable(cc, cr, target, state, err)
+			return nil
 		}
 		cc.recorder.Eventf(cr, "Normal", "RolloutStarted", "composition %s rollout started for revision %s", target.Name, latest.name)
 		logger.Info("rollout started", append([]any{
@@ -460,6 +476,9 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 		canarySet[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = struct{}{}
 	}
 
+	logger := rolloutLogger(ctx, cc, cr, target.Name)
+	var firstErr error
+	var failedRefs []string
 	for i := range managed {
 		u := &managed[i]
 		key := rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())
@@ -473,24 +492,18 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 		if !cr.Spec.DryRunEnabled() && xp.GetCompositionRevisionRef(u) == revName {
 			continue
 		}
-		logger := rolloutLogger(ctx, cc, cr, target.Name)
 		logger.V(1).Info("patching XR revision", "xr", ref.String(), "revision", revName, "stage", "Canary")
 		added, err := applyRevision(cr.Spec.DryRunEnabled(), state, ref, revName, rolloutsv1alpha1.DryRunStageCanary, 0, func() error {
 			return r.patchXRRevision(ctx, cc, u, revName)
 		})
 		if err != nil {
 			metrics.IncUpdateErrors(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
-			reason := pauseReasonForPatch(err)
-			state.Phase = rolloutsv1alpha1.PhasePaused
-			state.PhaseBeforePause = rolloutsv1alpha1.PhaseCanarying
-			state.PauseReason = &rolloutsv1alpha1.PauseReason{
-				Reason:  reason,
-				Message: err.Error(),
+			failedRefs = append(failedRefs, ref.String())
+			if firstErr == nil {
+				firstErr = err
 			}
-			metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
-			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, err.Error())
-			logger.Info("rollout paused", append([]any{"from", string(rolloutsv1alpha1.PhaseCanarying), "xr", ref.String()}, fleetLogValues(state, 0)...)...)
-			return nil
+			logger.Error(err, "patch canary XR", "xr", ref.String())
+			continue
 		}
 		if cr.Spec.DryRunEnabled() {
 			if added {
@@ -499,6 +512,16 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 			continue
 		}
 		metrics.IncUpdates(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
+	}
+	if firstErr != nil {
+		reason := pauseReasonForPatch(firstErr)
+		msg := fmt.Sprintf("%s (%d XR(s): %s)", firstErr.Error(), len(failedRefs), strings.Join(failedRefs, ","))
+		state.Phase = rolloutsv1alpha1.PhasePaused
+		state.PhaseBeforePause = rolloutsv1alpha1.PhaseCanarying
+		state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: msg}
+		metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
+		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+		logger.Info("rollout paused", append([]any{"from", string(rolloutsv1alpha1.PhaseCanarying), "failedXRs", len(failedRefs)}, fleetLogValues(state, 0)...)...)
 	}
 	return nil
 }
@@ -542,6 +565,7 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		return nil
 	}
 
+	logger := rolloutLogger(ctx, cc, cr, target.Name)
 	if cr.Spec.DryRunEnabled() {
 		for i := range wave {
 			c := wave[i]
@@ -550,7 +574,12 @@ func (r *CompositionRolloutReconciler) promoteWave(
 				return nil
 			})
 			if err != nil {
-				return err
+				reason := pauseReasonForPatch(err)
+				state.Phase = rolloutsv1alpha1.PhasePaused
+				state.PhaseBeforePause = rolloutsv1alpha1.PhasePromoting
+				state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: err.Error()}
+				metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
+				return nil
 			}
 			if added {
 				cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", target.Name, ref.String(), revName)
@@ -558,45 +587,62 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		}
 	} else {
 		sem := semaphore.NewWeighted(int64(cr.Spec.Waves.MaxConcurrent()))
-		eg, egCtx := errgroup.WithContext(ctx)
+		var wg sync.WaitGroup
+		var mu sync.Mutex
+		var firstErr error
+		var failedRefs []string
 		for i := range wave {
 			c := wave[i]
-			if err := sem.Acquire(egCtx, 1); err != nil {
-				return err
+			if err := sem.Acquire(ctx, 1); err != nil {
+				reason := pauseReasonForPatch(err)
+				msg := fmt.Sprintf("wave concurrency: %v", err)
+				state.Phase = rolloutsv1alpha1.PhasePaused
+				state.PhaseBeforePause = rolloutsv1alpha1.PhasePromoting
+				state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: msg}
+				metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
+				cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+				wg.Wait()
+				return nil
 			}
-			eg.Go(func() error {
+			wg.Add(1)
+			go func(c rollout.Candidate) {
+				defer wg.Done()
 				defer sem.Release(1)
 				u, ok := findXR(pending, c.Namespace, c.Name)
 				if !ok {
-					return nil
+					return
 				}
 				ref := rolloutsv1alpha1.XRRef{Namespace: c.Namespace, Name: c.Name}
 				waveNo := state.Wave.Current + 1
-				rolloutLogger(egCtx, cc, cr, target.Name).V(1).Info("patching XR revision",
+				logger.V(1).Info("patching XR revision",
 					"xr", ref.String(), "revision", revName, "stage", "Wave", "wave", waveNo)
-				added, err := applyRevision(false, state, ref, revName, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
-					return r.patchXRRevision(egCtx, cc, u, revName)
+				_, err := applyRevision(false, state, ref, revName, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
+					return r.patchXRRevision(ctx, cc, u, revName)
 				})
 				if err != nil {
 					metrics.IncUpdateErrors(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
-					return err
-				}
-				if cr.Spec.DryRunEnabled() {
-					if added {
-						cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", target.Name, ref.String(), revName)
+					mu.Lock()
+					failedRefs = append(failedRefs, ref.String())
+					if firstErr == nil {
+						firstErr = err
 					}
-					return nil
+					mu.Unlock()
+					logger.Error(err, "patch wave XR", "xr", ref.String())
+					return
 				}
 				metrics.IncUpdates(cc.cluster, cr.Name, target.Name, r.MetricsAggregateOnly)
-				return nil
-			})
+			}(c)
 		}
-		if err := eg.Wait(); err != nil {
+		wg.Wait()
+		if firstErr != nil {
+			reason := pauseReasonForPatch(firstErr)
+			msg := fmt.Sprintf("%s (%d XR(s): %s)", firstErr.Error(), len(failedRefs), strings.Join(failedRefs, ","))
 			state.Phase = rolloutsv1alpha1.PhasePaused
-			state.PauseReason = &rolloutsv1alpha1.PauseReason{
-				Reason:  pauseReasonForPatch(err),
-				Message: err.Error(),
-			}
+			state.PhaseBeforePause = rolloutsv1alpha1.PhasePromoting
+			state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: msg}
+			metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
+			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+			logger.Info("rollout paused", append([]any{"from", string(rolloutsv1alpha1.PhasePromoting), "failedXRs", len(failedRefs)}, fleetLogValues(state, 0)...)...)
 			return nil
 		}
 	}
