@@ -139,23 +139,7 @@ func (r *CompositionRolloutReconciler) notificationSecret(
 		}
 		return secret, nil
 	default:
-		return nil, impossibleNotificationAuth(kind)
-	}
-}
-
-type neverNotificationAuth struct{}
-
-func impossibleNotificationAuth(kind rolloutsv1alpha1.NotificationAuthType) error {
-	switch kind {
-	case rolloutsv1alpha1.NotificationAuthNone,
-		rolloutsv1alpha1.NotificationAuthBearer,
-		rolloutsv1alpha1.NotificationAuthHeader,
-		rolloutsv1alpha1.NotificationAuthBasic:
-		return nil
-	default:
-		var n neverNotificationAuth
-		_ = n
-		return fmt.Errorf("notification auth %q is unknown", kind)
+		return nil, notify.UnknownAuthError(kind)
 	}
 }
 
@@ -201,6 +185,17 @@ func cloneRolloutStates(in []rolloutsv1alpha1.CompositionRolloutState) []rollout
 		return nil
 	}
 	out := make([]rolloutsv1alpha1.CompositionRolloutState, len(in))
+	for i := range in {
+		in[i].DeepCopyInto(&out[i])
+	}
+	return out
+}
+
+func cloneNotificationMisses(in []rolloutsv1alpha1.NotificationMiss) []rolloutsv1alpha1.NotificationMiss {
+	if len(in) == 0 {
+		return nil
+	}
+	out := make([]rolloutsv1alpha1.NotificationMiss, len(in))
 	for i := range in {
 		in[i].DeepCopyInto(&out[i])
 	}

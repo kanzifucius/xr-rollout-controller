@@ -29,51 +29,58 @@ import (
 	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
 
-func (r *CompositionRolloutReconciler) listRolloutsForComposition(ctx context.Context, cc clusterClients, compName string) ([]rolloutsv1alpha1.CompositionRollout, error) {
-	var indexed rolloutsv1alpha1.CompositionRolloutList
-	if err := cc.client.List(ctx, &indexed, client.MatchingFields{FieldIndexCompositionName: compName}); err != nil {
-		return nil, err
-	}
-	byName := make(map[string]rolloutsv1alpha1.CompositionRollout, len(indexed.Items))
-	for i := range indexed.Items {
-		byName[indexed.Items[i].Name] = indexed.Items[i]
-	}
-
+func (r *CompositionRolloutReconciler) listRolloutsForComposition(ctx context.Context, cc clusterClients, compName, group string) ([]rolloutsv1alpha1.CompositionRollout, error) {
 	var all rolloutsv1alpha1.CompositionRolloutList
 	if err := cc.client.List(ctx, &all); err != nil {
 		return nil, err
 	}
-	group := ""
-	needGroup := false
-	for i := range all.Items {
-		if len(all.Items[i].Spec.APIGroups) > 0 {
-			needGroup = true
-			break
-		}
-	}
-	if needGroup {
-		comp, err := cc.dynamic.Resource(compositionGVR).Get(ctx, compName, metav1.GetOptions{})
-		if err == nil {
-			if ref, ok := compositionRefFromUnstructured(comp); ok {
-				group = ref.group
+	if group == "" {
+		for i := range all.Items {
+			if len(all.Items[i].Spec.APIGroups) > 0 {
+				if cc.dynamic != nil {
+					comp, err := cc.dynamic.Resource(compositionGVR).Get(ctx, compName, metav1.GetOptions{})
+					if err == nil {
+						if ref, ok := compositionRefFromUnstructured(comp); ok {
+							group = ref.group
+						}
+					}
+				}
+				break
 			}
 		}
 	}
+	out := make([]rolloutsv1alpha1.CompositionRollout, 0, len(all.Items))
 	for i := range all.Items {
-		item := all.Items[i]
-		if _, ok := byName[item.Name]; ok {
-			continue
+		if claimsComposition(&all.Items[i], compName, group) {
+			out = append(out, all.Items[i])
 		}
-		if claimsComposition(&item, compName, group) {
-			byName[item.Name] = item
-		}
-	}
-
-	out := make([]rolloutsv1alpha1.CompositionRollout, 0, len(byName))
-	for _, item := range byName {
-		out = append(out, item)
 	}
 	return out, nil
+}
+
+func canaryKeySet(selected []rolloutsv1alpha1.XRRef) map[string]struct{} {
+	set := make(map[string]struct{}, len(selected))
+	for i := range selected {
+		ref := selected[i]
+		set[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = struct{}{}
+	}
+	return set
+}
+
+func indexXRsByKey(items []unstructured.Unstructured) map[string]*unstructured.Unstructured {
+	idx := make(map[string]*unstructured.Unstructured, len(items))
+	for i := range items {
+		u := &items[i]
+		idx[rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())] = u
+	}
+	return idx
+}
+
+func activeRevision(state *rolloutsv1alpha1.CompositionRolloutState, latestName string) string {
+	if state.TargetRevision.Name != "" && (phaseTracksTargetRevision(state.Phase) || state.Phase == rolloutsv1alpha1.PhasePaused) {
+		return state.TargetRevision.Name
+	}
+	return latestName
 }
 
 func (r *CompositionRolloutReconciler) patchXRRevision(ctx context.Context, cc clusterClients, u *unstructured.Unstructured, revName string) error {
@@ -99,13 +106,9 @@ func (r *CompositionRolloutReconciler) evaluateCanaryPatchState(
 	if len(state.Canary.Selected) == 0 {
 		return false, false
 	}
-	canarySet := map[string]struct{}{}
-	for i := range state.Canary.Selected {
-		ref := state.Canary.Selected[i]
-		canarySet[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = struct{}{}
-	}
+	canarySet := canaryKeySet(state.Canary.Selected)
 
-	var patched, unhealthy int32
+	var patched, healthy, unhealthy int32
 	for i := range managed {
 		u := &managed[i]
 		key := rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())
@@ -120,19 +123,18 @@ func (r *CompositionRolloutReconciler) evaluateCanaryPatchState(
 			patched++
 		}
 		ok, _, _ := xp.IsReadyAndSynced(u)
-		if !ok {
+		if ok {
+			healthy++
+		} else {
 			unhealthy++
 		}
 	}
-	state.Canary.Healthy = patched - unhealthy
-	if state.Canary.Healthy < 0 {
-		state.Canary.Healthy = 0
-	}
+	state.Canary.Healthy = healthy
 	state.Canary.Unhealthy = unhealthy
 
 	allPatched = int(patched) == len(state.Canary.Selected)
-	if unhealthy > 0 && state.Phase == rolloutsv1alpha1.PhaseCanarying {
-		failed = unhealthy > 0
+	if state.Phase == rolloutsv1alpha1.PhaseCanarying && unhealthy > cr.Spec.Soak.MaxUnhealthy {
+		failed = true
 	}
 
 	if state.StartedAt != nil {
@@ -147,16 +149,28 @@ func (r *CompositionRolloutReconciler) evaluateCanaryPatchState(
 	return allPatched, failed
 }
 
+func healthItemForXR(u *unstructured.Unstructured) rollout.HealthItem {
+	_, ready, synced := xp.IsReadyAndSynced(u)
+	item := rollout.HealthItem{}
+	if ready != nil {
+		item.ReadyTrue = ready.Status == metav1.ConditionTrue
+		item.ReadySince = ready.LastTransitionTime.Time
+	}
+	if synced != nil {
+		item.SyncedTrue = synced.Status == metav1.ConditionTrue
+		item.SyncedSince = synced.LastTransitionTime.Time
+	}
+	return item
+}
+
 func (r *CompositionRolloutReconciler) evaluateHealth(
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	managed, pending []unstructured.Unstructured,
+	managed []unstructured.Unstructured,
+	targetRev string,
 ) (canaryHealthy bool, soakPassed bool, soakFailed bool, waveFailed bool) {
-	canarySet := map[string]struct{}{}
-	for i := range state.Canary.Selected {
-		ref := state.Canary.Selected[i]
-		canarySet[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = struct{}{}
-	}
+	now := time.Now()
+	canarySet := canaryKeySet(state.Canary.Selected)
 
 	items := make([]rollout.HealthItem, 0, len(canarySet))
 	for i := range managed {
@@ -165,65 +179,45 @@ func (r *CompositionRolloutReconciler) evaluateHealth(
 		if _, ok := canarySet[key]; !ok {
 			continue
 		}
-		_, ready, synced := xp.IsReadyAndSynced(u)
-		item := rollout.HealthItem{}
-		if ready != nil {
-			item.ReadyTrue = ready.Status == metav1.ConditionTrue
-			item.ReadySince = ready.LastTransitionTime.Time
-		}
-		if synced != nil {
-			item.SyncedTrue = synced.Status == metav1.ConditionTrue
-			item.SyncedSince = synced.LastTransitionTime.Time
-		}
-		items = append(items, item)
+		items = append(items, healthItemForXR(u))
 	}
 
-	soakStart := time.Now()
-	if state.StartedAt != nil {
-		soakStart = state.StartedAt.Time
-	}
 	if state.SoakEndsAt != nil && state.Phase == rolloutsv1alpha1.PhaseSoaking {
-		healthy, unhealthy, failed := rollout.EvaluateSoak(items, soakStart, time.Now(), cr.Spec.Soak.MaxUnhealthy)
+		soakStart := state.SoakEndsAt.Time.Add(-cr.Spec.Soak.Duration.Duration)
+		healthy, unhealthy, failed := rollout.EvaluateSoak(items, soakStart, now, cr.Spec.Soak.MaxUnhealthy)
 		state.Canary.Healthy = healthy
 		state.Canary.Unhealthy = unhealthy
 		canaryHealthy = !failed && unhealthy == 0
 		soakFailed = failed
-		if state.SoakEndsAt != nil && time.Now().After(state.SoakEndsAt.Time) && !failed {
-			soakPassed = true
+		if !now.Before(state.SoakEndsAt.Time) && !failed {
+			// Require canaries (within MaxUnhealthy tolerance) to have remained
+			// stable for the soak window; a mid-soak flap leaves healthy < required.
+			if len(items) > 0 && int32(len(items))-healthy <= cr.Spec.Soak.MaxUnhealthy {
+				soakPassed = true
+			} else if len(items) > 0 {
+				soakFailed = true
+			}
 		}
 	}
 
 	if state.Phase == rolloutsv1alpha1.PhasePromoting && state.Wave.WaveEndsAt != nil {
-		var waveItems []rollout.HealthItem
+		waveItems := make([]rollout.HealthItem, 0, len(managed))
 		for i := range managed {
 			u := &managed[i]
-			ok, ready, synced := xp.IsReadyAndSynced(u)
-			item := rollout.HealthItem{ReadyTrue: ok, SyncedTrue: ok}
-			if ready != nil {
-				item.ReadySince = ready.LastTransitionTime.Time
+			updatedNow := xp.GetCompositionRevisionRef(u) == targetRev
+			if !updatedNow && cr.Spec.DryRunEnabled() && rollout.IsSimulated(state.Simulation(), u.GetNamespace(), u.GetName(), targetRev) {
+				updatedNow = true
 			}
-			if synced != nil {
-				item.SyncedSince = synced.LastTransitionTime.Time
+			if !updatedNow {
+				continue
 			}
-			waveItems = append(waveItems, item)
+			waveItems = append(waveItems, healthItemForXR(u))
 		}
-		_, unhealthy, failed := rollout.EvaluateSoak(waveItems, state.Wave.WaveEndsAt.Time, time.Now(), cr.Spec.Waves.MaxUnhealthy)
-		_ = pending
+		waveStart := state.Wave.WaveEndsAt.Time.Add(-cr.Spec.Waves.WaveSoak.Duration)
+		_, unhealthy, failed := rollout.EvaluateSoak(waveItems, waveStart, now, cr.Spec.Waves.MaxUnhealthy)
 		waveFailed = failed || unhealthy > cr.Spec.Waves.MaxUnhealthy
 	}
 	return canaryHealthy, soakPassed, soakFailed, waveFailed
-}
-
-func targetRevisionMissing(ctx context.Context, cc clusterClients, composition string, state *rolloutsv1alpha1.CompositionRolloutState) (bool, error) {
-	if state.TargetRevision.Name == "" || !phaseTracksTargetRevision(state.Phase) {
-		return false, nil
-	}
-	revMap, err := buildRevisionMap(ctx, cc, composition)
-	if err != nil {
-		return false, err
-	}
-	_, ok := revMap[state.TargetRevision.Name]
-	return !ok, nil
 }
 
 func phaseTracksTargetRevision(phase rolloutsv1alpha1.RolloutPhase) bool {

@@ -470,6 +470,11 @@ func isTimeout(err error) bool {
 	return errors.As(err, &netErr) && netErr.Timeout()
 }
 
+// UnknownAuthError returns an error for an unrecognised NotificationAuthType.
+func UnknownAuthError(kind rolloutsv1alpha1.NotificationAuthType) error {
+	return impossibleAuth(kind)
+}
+
 type neverAuth struct{}
 
 func impossibleAuth(kind rolloutsv1alpha1.NotificationAuthType) error {
