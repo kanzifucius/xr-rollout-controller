@@ -1004,6 +1004,8 @@
       
         
       
+        
+      
     
     
     
@@ -1157,6 +1159,34 @@
     
   
     Approve sequence
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../verification/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Formal verification
   
 
     
@@ -1396,9 +1426,10 @@
 <p>Build, test, lint, run, and opening a pull request are in <a href="https://github.com/kanzifucius/xr-rollout-controller/blob/main/CONTRIBUTING.md">CONTRIBUTING.md</a>. This page is the documentation site.</p>
 <h2 id="local-checks">Local checks<a class="headerlink" href="#local-checks" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>make<span class="w"> </span><span class="nb">test</span>
-<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>make<span class="w"> </span>docker-build<span class="w"> </span><span class="nv">IMG</span><span class="o">=</span>xr-rollout-controller:dev
+<a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>make<span class="w"> </span>verify<span class="w">   </span><span class="c1"># TLA+ / TLC (needs Java 17+)</span>
+<a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>make<span class="w"> </span>docker-build<span class="w"> </span><span class="nv">IMG</span><span class="o">=</span>xr-rollout-controller:dev
 </code></pre></div>
-<p><code>make test</code> runs unit tests. The envtest suite skips cleanly when the Kubebuilder binaries are absent.</p>
+<p><code>make test</code> runs unit tests. The envtest suite skips cleanly when the Kubebuilder binaries are absent. <code>make verify</code> downloads a pinned <code>tla2tools.jar</code> and runs the CompositionRollout TLC models; see <a href="../verification/">Formal verification</a>.</p>
 <h2 id="documentation-site">Documentation site<a class="headerlink" href="#documentation-site" title="Permanent link">&para;</a></h2>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>python3<span class="w"> </span>-m<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>-r<span class="w"> </span>requirements-docs.txt
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>mkdocs<span class="w"> </span>build<span class="w"> </span>--strict
