@@ -24,6 +24,7 @@ import (
 	"strings"
 	"time"
 
+	"k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -58,8 +59,6 @@ type hopSource struct {
 	compositions map[string][]string
 }
 
-type hopSourceKey struct{}
-
 type writeNote struct {
 	from        string
 	to          string
@@ -67,17 +66,37 @@ type writeNote struct {
 	revision    string
 }
 
-type writeNoteKey struct{}
+type pipelineRun struct {
+	pipeline *rolloutsv1alpha1.PromotionPipeline
+	source   *hopSource
+	now      time.Time
+	read     func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error)
+	writer   TriggerWriter
+	clFor    func(clusterName string) (client.Client, error)
 
-// withHopSource supplies rollout and composition names without listing.
-// Production leaves this unset and lists each engaged cluster.
-func withHopSource(ctx context.Context, source hopSource) context.Context {
-	return context.WithValue(ctx, hopSourceKey{}, source)
+	catalog hopSource
+	notes   []writeNote
+	sooner  time.Duration
 }
 
-func hopSourceFrom(ctx context.Context) (hopSource, bool) {
-	source, ok := ctx.Value(hopSourceKey{}).(hopSource)
-	return source, ok
+func (r *pipelineRun) currentTime() time.Time {
+	if r.now.IsZero() {
+		return time.Now()
+	}
+	return r.now
+}
+
+func (r *pipelineRun) noteRequeue(after time.Duration) {
+	if after <= 0 {
+		return
+	}
+	if r.sooner == 0 || after < r.sooner {
+		r.sooner = after
+	}
+}
+
+func (r *pipelineRun) noteWrite(from, to, composition, revision string) {
+	r.notes = append(r.notes, writeNote{from: from, to: to, composition: composition, revision: revision})
 }
 
 // +kubebuilder:rbac:groups=xp.kanzifucius.io,resources=promotionpipelines,verbs=get;list;watch
@@ -91,39 +110,43 @@ func (r *PromoterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (c
 	if err := r.Local.Get(ctx, req.NamespacedName, pipeline); err != nil {
 		return ctrl.Result{}, client.IgnoreNotFound(err)
 	}
+	beforeStatus := pipeline.Status.DeepCopy()
 
-	notes := []writeNote{}
-	ctx = context.WithValue(ctx, writeNoteKey{}, &notes)
-	ctx, sooner := withRequeue(ctx)
+	run := &pipelineRun{
+		pipeline: pipeline,
+		read: func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error) {
+			return r.readView(ctx, clusterName, rolloutName, composition, wantRevision)
+		},
+		writer: r.Writer,
+		clFor: func(clusterName string) (client.Client, error) {
+			if r.HubRollouts {
+				return r.Local, nil
+			}
+			return r.clientFor(ctx, clusterName)
+		},
+	}
 	if r.HubRollouts {
 		source, err := r.hubCatalog(ctx, pipeline)
 		if err != nil {
 			return ctrl.Result{}, err
 		}
-		ctx = withHopSource(ctx, source)
+		run.source = &source
 	}
-	read := func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error) {
-		return r.readView(ctx, clusterName, rolloutName, composition, wantRevision)
-	}
-	hops, err := reconcilePipeline(ctx, pipeline, read, r.Writer, func(clusterName string) (client.Client, error) {
-		if r.HubRollouts {
-			return r.Local, nil
-		}
-		return r.clientFor(ctx, clusterName)
-	})
-	r.recordMetrics(pipeline.Name, hops, notes)
-	if statusErr := r.writeStatus(ctx, pipeline, hops); statusErr != nil && err == nil {
+
+	hops, err := reconcilePipeline(ctx, run)
+	r.recordMetrics(pipeline.Name, hops, run.notes)
+	if statusErr := r.writeStatus(ctx, pipeline, beforeStatus, hops); statusErr != nil && err == nil {
 		return ctrl.Result{}, statusErr
 	}
 	if err != nil {
 		return ctrl.Result{}, err
 	}
-	return ctrl.Result{RequeueAfter: requeueAfter(sooner)}, nil
+	return ctrl.Result{RequeueAfter: requeueAfter(run.sooner)}, nil
 }
 
-func requeueAfter(sooner *time.Duration) time.Duration {
-	if sooner != nil && *sooner > 0 && *sooner < requeueInterval {
-		return *sooner
+func requeueAfter(sooner time.Duration) time.Duration {
+	if sooner > 0 && sooner < requeueInterval {
+		return sooner
 	}
 	return requeueInterval
 }
@@ -178,72 +201,72 @@ func (r *PromoterReconciler) recordMetrics(pipeline string, hops []rolloutsv1alp
 	}
 }
 
-func (r *PromoterReconciler) writeStatus(ctx context.Context, pipeline *rolloutsv1alpha1.PromotionPipeline, hops []rolloutsv1alpha1.PromotionHopStatus) error {
+func (r *PromoterReconciler) writeStatus(
+	ctx context.Context,
+	pipeline *rolloutsv1alpha1.PromotionPipeline,
+	before *rolloutsv1alpha1.PromotionPipelineStatus,
+	hops []rolloutsv1alpha1.PromotionHopStatus,
+) error {
 	engaged := []string(nil)
 	if r.Provider != nil {
 		engaged = r.Provider.Names()
 	}
 	applyPipelineStatus(pipeline, hops, engaged)
+	if equality.Semantic.DeepEqual(before, &pipeline.Status) {
+		return nil
+	}
 	if err := r.Local.Status().Update(ctx, pipeline); err != nil {
 		return fmt.Errorf("update PromotionPipeline status: %w", err)
 	}
 	return nil
 }
 
-func reconcilePipeline(
-	ctx context.Context,
-	pipeline *rolloutsv1alpha1.PromotionPipeline,
-	read func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error),
-	writer TriggerWriter,
-	clFor func(clusterName string) (client.Client, error),
-) ([]rolloutsv1alpha1.PromotionHopStatus, error) {
-	names, compositions, err := catalogFor(ctx, pipeline, clFor)
+func reconcilePipeline(ctx context.Context, run *pipelineRun) ([]rolloutsv1alpha1.PromotionHopStatus, error) {
+	catalog, err := resolveCatalog(ctx, run)
 	if err != nil {
 		return nil, err
 	}
+	run.catalog = catalog
+
 	var hops []rolloutsv1alpha1.PromotionHopStatus
-	var writeErr error
-	for _, rolloutName := range names {
-		for _, composition := range compositions[rolloutName] {
-			for i := 0; i < len(pipeline.Spec.Clusters)-1; i++ {
-				fromName := pipeline.Spec.Clusters[i].Name
-				toCluster := pipeline.Spec.Clusters[i+1]
-				hop, hopErr := reconcileHop(ctx, pipeline, fromName, toCluster, rolloutName, composition, read, writer, clFor, &writeErr)
-				if hopErr != nil {
-					return hops, hopErr
-				}
+	var errs []error
+	for _, rolloutName := range catalog.rollouts {
+		for _, composition := range catalog.compositions[rolloutName] {
+			for i := 0; i < len(run.pipeline.Spec.Clusters)-1; i++ {
+				fromName := run.pipeline.Spec.Clusters[i].Name
+				toCluster := run.pipeline.Spec.Clusters[i+1]
+				hop, hopErr := reconcileHop(ctx, run, fromName, toCluster, rolloutName, composition)
 				hops = append(hops, hop)
+				if hopErr != nil {
+					errs = append(errs, hopErr)
+				}
 			}
 		}
 	}
-	return hops, writeErr
+	return hops, errors.Join(errs...)
 }
 
 func reconcileHop(
 	ctx context.Context,
-	pipeline *rolloutsv1alpha1.PromotionPipeline,
+	run *pipelineRun,
 	fromName string,
 	toCluster rolloutsv1alpha1.PromotionCluster,
 	rolloutName, composition string,
-	read func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error),
-	writer TriggerWriter,
-	clFor func(clusterName string) (client.Client, error),
-	writeErr *error,
 ) (rolloutsv1alpha1.PromotionHopStatus, error) {
-	from, err := read(fromName, rolloutName, composition, "")
+	from, err := run.read(fromName, rolloutName, composition, "")
 	if err != nil {
-		return rolloutsv1alpha1.PromotionHopStatus{}, err
+		return readFailedHop(fromName, toCluster.Name, rolloutName, composition, err), err
 	}
-	policy, err := buildHopPolicy(ctx, pipeline, fromName, toCluster, rolloutName, composition, from, read, clFor)
+	policy, err := buildHopPolicy(run, fromName, toCluster, rolloutName, composition, from)
 	if err != nil {
-		return rolloutsv1alpha1.PromotionHopStatus{}, err
+		return readFailedHop(fromName, toCluster.Name, rolloutName, composition, err), err
 	}
-	to, err := read(toCluster.Name, rolloutName, composition, policyRevision(from, policy))
+	to, err := run.read(toCluster.Name, rolloutName, composition, policyRevision(from, policy))
 	if err != nil {
-		return rolloutsv1alpha1.PromotionHopStatus{}, err
+		return readFailedHop(fromName, toCluster.Name, rolloutName, composition, err), err
 	}
 	if to.Name != "" && toCluster.ApprovalRequired() {
-		policy.Approved = approvePresent(pipeline, toCluster.Name, to.Name, composition, policyRevision(from, policy))
+		policy.Approved = approvePresent(run.pipeline, toCluster.Name, to.Name, composition, policyRevision(from, policy))
 	}
 	target := rolloutName
 	if to.Name != "" {
@@ -251,9 +274,10 @@ func reconcileHop(
 	}
 	decision := DecideHopPolicy(from, to, composition, policy)
 	wrote := false
-	if decision.Action == ActionWriteStart && *writeErr == nil {
-		if err := appendStart(ctx, clFor, writer, toCluster.Name, target, fromName, decision); err != nil {
-			*writeErr = err
+	var writeErr error
+	if decision.Action == ActionWriteStart {
+		if err := appendStart(ctx, run, toCluster.Name, target, fromName, decision); err != nil {
+			writeErr = err
 			decision.Action = ActionWait
 			decision.Reason = ReasonStartWriteFailed
 			decision.Message = err.Error()
@@ -268,10 +292,22 @@ func reconcileHop(
 		if from.Name != "" {
 			skipName = from.Name
 		}
-		acknowledgeUsed(pipeline, fromName, toCluster.Name, skipName, target, composition, decision.Revision, decision, nowFrom(ctx))
+		acknowledgeUsed(run.pipeline, fromName, toCluster.Name, skipName, target, composition, decision.Revision, decision, run.currentTime())
 	}
-	noteRequeue(ctx, decision.RequeueAfter)
-	return hopStatus(fromName, toCluster.Name, target, composition, decision), nil
+	run.noteRequeue(decision.RequeueAfter)
+	return hopStatus(fromName, toCluster.Name, target, composition, decision), writeErr
+}
+
+func readFailedHop(fromName, toName, rolloutName, composition string, err error) rolloutsv1alpha1.PromotionHopStatus {
+	return rolloutsv1alpha1.PromotionHopStatus{
+		Rollout:     rolloutName,
+		Composition: composition,
+		From:        fromName,
+		To:          toName,
+		Action:      ActionWait,
+		Reason:      ReasonReadFailed,
+		Message:     err.Error(),
+	}
 }
 
 func hopStatus(fromName, toName, rolloutName, composition string, decision Decision) rolloutsv1alpha1.PromotionHopStatus {
@@ -293,20 +329,17 @@ func hopStatus(fromName, toName, rolloutName, composition string, decision Decis
 }
 
 func buildHopPolicy(
-	ctx context.Context,
-	pipeline *rolloutsv1alpha1.PromotionPipeline,
+	run *pipelineRun,
 	fromName string,
 	toCluster rolloutsv1alpha1.PromotionCluster,
 	rolloutName, composition string,
 	from ClusterView,
-	read func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error),
-	clFor func(clusterName string) (client.Client, error),
 ) (HopPolicy, error) {
 	policy := HopPolicy{
-		Now:           nowFrom(ctx),
+		Now:           run.currentTime(),
 		Approval:      toCluster.Approval,
 		RevisionMatch: toCluster.RevisionMatchEnabled(),
-		DryRunChain:   pipeline.Spec.DryRunChainEnabled(),
+		DryRunChain:   run.pipeline.Spec.DryRunChainEnabled(),
 	}
 	if toCluster.Soak != nil && toCluster.Soak.Duration > 0 {
 		policy.Soak = toCluster.Soak.Duration
@@ -316,7 +349,7 @@ func buildHopPolicy(
 		skipRollout = from.Name
 	}
 	if !viewIsDryRun(from) {
-		if rev, ok := matchingSkip(pipeline, fromName, skipRollout, composition); ok {
+		if rev, ok := matchingSkip(run.pipeline, fromName, skipRollout, composition); ok {
 			policy.SkipRevision = rev
 		}
 	}
@@ -324,25 +357,22 @@ func buildHopPolicy(
 	if revision == "" {
 		return policy, nil
 	}
-	if err := applyFleetGate(ctx, &policy, pipeline, fromName, toCluster, composition, revision, from, read, clFor); err != nil {
+	if err := applyFleetGate(run, &policy, fromName, toCluster, composition, revision, from); err != nil {
 		return HopPolicy{}, err
 	}
 	if from.Name == "" && toCluster.ApprovalRequired() {
-		policy.Approved = approvePresent(pipeline, toCluster.Name, rolloutName, composition, revision)
+		policy.Approved = approvePresent(run.pipeline, toCluster.Name, rolloutName, composition, revision)
 	}
 	return policy, nil
 }
 
 func applyFleetGate(
-	ctx context.Context,
+	run *pipelineRun,
 	policy *HopPolicy,
-	pipeline *rolloutsv1alpha1.PromotionPipeline,
 	fromName string,
 	toCluster rolloutsv1alpha1.PromotionCluster,
 	composition, revision string,
 	from ClusterView,
-	read func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error),
-	clFor func(clusterName string) (client.Client, error),
 ) error {
 	if toCluster.MinCompletedPercent == nil {
 		return nil
@@ -354,7 +384,7 @@ func applyFleetGate(
 	if !inFleet {
 		return nil
 	}
-	matching, completed, err := countFleet(ctx, pipeline, fromName, composition, revision, toCluster.FleetSelector, read, clFor)
+	matching, completed, err := countFleet(run.pipeline, run.catalog, fromName, composition, revision, toCluster.FleetSelector, run.read)
 	if err != nil {
 		return err
 	}
@@ -385,71 +415,33 @@ func policyRevision(from ClusterView, policy HopPolicy) string {
 
 func appendStart(
 	ctx context.Context,
-	clFor func(clusterName string) (client.Client, error),
-	writer TriggerWriter,
+	run *pipelineRun,
 	toName, rolloutName, fromName string,
 	decision Decision,
 ) error {
-	cl, err := clFor(toName)
+	cl, err := run.clFor(toName)
 	if err != nil {
 		return err
 	}
-	if err := writer.AppendStart(ctx, cl, rolloutName, decision.Trigger); err != nil {
+	if err := run.writer.AppendStart(ctx, cl, rolloutName, decision.Trigger); err != nil {
 		return err
 	}
-	noteWrite(ctx, fromName, toName, decision.Trigger.Composition, decision.Revision)
+	run.noteWrite(fromName, toName, decision.Trigger.Composition, decision.Revision)
 	return nil
 }
 
-type clockKey struct{}
-
-type requeueKey struct{}
-
-func withNow(ctx context.Context, now time.Time) context.Context {
-	return context.WithValue(ctx, clockKey{}, now)
-}
-
-func nowFrom(ctx context.Context) time.Time {
-	now, _ := ctx.Value(clockKey{}).(time.Time)
-	if now.IsZero() {
-		return time.Now()
+func resolveCatalog(ctx context.Context, run *pipelineRun) (hopSource, error) {
+	if run.source != nil {
+		return hopSource{
+			rollouts:     append([]string(nil), run.source.rollouts...),
+			compositions: run.source.compositions,
+		}, nil
 	}
-	return now
-}
-
-func withRequeue(ctx context.Context) (context.Context, *time.Duration) {
-	after := time.Duration(0)
-	return context.WithValue(ctx, requeueKey{}, &after), &after
-}
-
-func noteRequeue(ctx context.Context, after time.Duration) {
-	if after <= 0 {
-		return
+	names, compositions, err := listCatalog(ctx, run.pipeline, run.clFor)
+	if err != nil {
+		return hopSource{}, err
 	}
-	dest, _ := ctx.Value(requeueKey{}).(*time.Duration)
-	if dest == nil || (*dest > 0 && after >= *dest) {
-		return
-	}
-	*dest = after
-}
-
-func noteWrite(ctx context.Context, from, to, composition, revision string) {
-	notes, _ := ctx.Value(writeNoteKey{}).(*[]writeNote)
-	if notes == nil {
-		return
-	}
-	*notes = append(*notes, writeNote{from: from, to: to, composition: composition, revision: revision})
-}
-
-func catalogFor(
-	ctx context.Context,
-	pipeline *rolloutsv1alpha1.PromotionPipeline,
-	clFor func(clusterName string) (client.Client, error),
-) ([]string, map[string][]string, error) {
-	if source, ok := hopSourceFrom(ctx); ok {
-		return append([]string(nil), source.rollouts...), source.compositions, nil
-	}
-	return listCatalog(ctx, pipeline, clFor)
+	return hopSource{rollouts: names, compositions: compositions}, nil
 }
 
 func listCatalog(

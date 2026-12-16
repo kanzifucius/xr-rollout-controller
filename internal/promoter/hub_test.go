@@ -51,10 +51,6 @@ func TestHubStartTargetsTheDestinationObject(t *testing.T) {
 	to.Name = toObject
 	writer := &recordingWriter{}
 	pipeline := gatePipeline([]rolloutsv1alpha1.PromotionCluster{{Name: fromCluster}, {Name: toCluster}}, nil)
-	ctx := withHopSource(context.Background(), hopSource{
-		rollouts:     []string{""},
-		compositions: map[string][]string{"": {testComposition}},
-	})
 	read := func(clusterName, _, composition, _ string) (ClusterView, error) {
 		if composition != testComposition {
 			return ClusterView{Engaged: true}, nil
@@ -68,8 +64,17 @@ func TestHubStartTargetsTheDestinationObject(t *testing.T) {
 			return ClusterView{Engaged: true}, nil
 		}
 	}
-	hops, err := reconcilePipeline(ctx, pipeline, read, writer, func(string) (client.Client, error) {
-		return nil, nil
+	hops, err := reconcilePipeline(context.Background(), &pipelineRun{
+		pipeline: pipeline,
+		source: &hopSource{
+			rollouts:     []string{""},
+			compositions: map[string][]string{"": {testComposition}},
+		},
+		read:   read,
+		writer: writer,
+		clFor: func(string) (client.Client, error) {
+			return nil, nil
+		},
 	})
 	if err != nil {
 		t.Fatalf("reconcile: %v", err)
@@ -149,9 +154,19 @@ func TestHubCatalogAllowsTwoRolloutsOnOneCluster(t *testing.T) {
 	}
 	dup := payments.DeepCopy()
 	dup.Name = "payments-acc-b"
-	cl = fake.NewClientBuilder().WithScheme(scheme).WithObjects(payments, dup).Build()
+	cl = fake.NewClientBuilder().WithScheme(scheme).WithObjects(payments, platform, dup).Build()
 	r.Local = cl
-	if _, err := r.hubCatalog(context.Background(), pipeline); err == nil {
-		t.Fatal("expected one composition claimed twice to fail")
+	source, err = r.hubCatalog(context.Background(), pipeline)
+	if err != nil {
+		t.Fatalf("overlap should be isolated per composition, not fail catalog: %v", err)
+	}
+	if len(source.compositions[""]) != 2 {
+		t.Fatalf("compositions = %v, want both compositions kept", source.compositions[""])
+	}
+	if _, err := hubRolloutForComposition(context.Background(), cl, toCluster, testComposition); err == nil {
+		t.Fatal("expected overlapped composition lookup to fail")
+	}
+	if gotObj, err := hubRolloutForComposition(context.Background(), cl, toCluster, "platformcache.example.org"); err != nil || gotObj == nil {
+		t.Fatalf("non-overlapped composition lookup = (%#v, %v)", gotObj, err)
 	}
 }

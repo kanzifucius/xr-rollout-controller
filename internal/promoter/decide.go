@@ -47,6 +47,7 @@ const (
 	ReasonAlreadyWritten         = "AlreadyWritten"
 	ReasonAlreadyAcknowledged    = "AlreadyAcknowledged"
 	ReasonAlreadyStarted         = "AlreadyStarted"
+	ReasonReadFailed             = "ReadFailed"
 	ReasonStartWriteFailed       = "StartWriteFailed"
 	ReasonDryRun                 = "DryRun"
 	ReasonApprovalRequired       = "ApprovalRequired"

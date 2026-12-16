@@ -80,7 +80,6 @@ func (r *PromoterReconciler) hubCatalog(ctx context.Context, pipeline *rolloutsv
 	if err := r.Local.List(ctx, list); err != nil {
 		return hopSource{}, fmt.Errorf("list CompositionRollout: %w", err)
 	}
-	claimed := map[string]string{}
 	comps := map[string]struct{}{}
 	for i := range list.Items {
 		item := &list.Items[i]
@@ -91,22 +90,10 @@ func (r *PromoterReconciler) hubCatalog(ctx context.Context, pipeline *rolloutsv
 		if _, ok := wanted[name]; !ok {
 			continue
 		}
-		compNames := make([]string, 0, len(item.Spec.Compositions)+len(item.Status.GovernedCompositions))
 		for j := range item.Spec.Compositions {
-			compNames = append(compNames, item.Spec.Compositions[j].Name)
+			comps[item.Spec.Compositions[j].Name] = struct{}{}
 		}
-		compNames = append(compNames, item.Status.GovernedCompositions...)
-		seen := map[string]struct{}{}
-		for _, comp := range compNames {
-			if _, ok := seen[comp]; ok {
-				continue
-			}
-			seen[comp] = struct{}{}
-			key := name + "\x00" + comp
-			if prev, ok := claimed[key]; ok {
-				return hopSource{}, fmt.Errorf("cluster %s composition %s: claimed by %s and %s", name, comp, prev, item.Name)
-			}
-			claimed[key] = item.Name
+		for _, comp := range item.Status.GovernedCompositions {
 			comps[comp] = struct{}{}
 		}
 	}

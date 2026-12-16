@@ -18,14 +18,14 @@ package promoter
 
 import (
 	"context"
-	"fmt"
 
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
+	"github.com/kanzifucius/xr-rollout-controller/internal/triggerssa"
 )
 
-// FieldManager owns the promoter's Start entry and nothing else.
+// FieldManager owns the promoter's Start entries and nothing else.
 const FieldManager = "xr-rollout-promoter"
 
 // TriggerWriter appends one Start trigger to a CompositionRollout.
@@ -39,12 +39,5 @@ type ssaWriter struct{}
 func NewSSAWriter() TriggerWriter { return ssaWriter{} }
 
 func (ssaWriter) AppendStart(ctx context.Context, cl client.Client, rolloutName string, trigger rolloutsv1alpha1.RolloutTrigger) error {
-	obj := &rolloutsv1alpha1.CompositionRollout{}
-	obj.Name = rolloutName
-	obj.SetGroupVersionKind(rolloutsv1alpha1.GroupVersion.WithKind("CompositionRollout"))
-	obj.Spec.Triggers = []rolloutsv1alpha1.RolloutTrigger{trigger}
-	if err := cl.Patch(ctx, obj, client.Apply, client.FieldOwner(FieldManager)); err != nil {
-		return fmt.Errorf("apply Start on %s: %w", rolloutName, err)
-	}
-	return nil
+	return triggerssa.AppendRolloutTrigger(ctx, cl, FieldManager, rolloutName, trigger)
 }

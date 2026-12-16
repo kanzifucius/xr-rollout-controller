@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
 	"sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/manager"
 	mcmanager "sigs.k8s.io/multicluster-runtime/pkg/manager"
 	"sigs.k8s.io/multicluster-runtime/pkg/multicluster"
 )
@@ -76,6 +77,7 @@ type KubeconfigProvider struct {
 	clusters map[string]*engagedCluster
 	failures map[string]string
 	indexers []fieldIndex
+	stopped  bool
 }
 
 type engagedCluster struct {
@@ -210,6 +212,13 @@ func (p *KubeconfigProvider) IndexField(ctx context.Context, obj client.Object, 
 // Call it before the manager starts.
 func (p *KubeconfigProvider) SetupWithManager(mgr mcmanager.Manager) error {
 	p.mgr = mgr
+	if err := mgr.GetLocalManager().Add(manager.RunnableFunc(func(ctx context.Context) error {
+		<-ctx.Done()
+		p.disengageAll()
+		return nil
+	})); err != nil {
+		return fmt.Errorf("add kubeconfig provider shutdown hook: %w", err)
+	}
 	return ctrl.NewControllerManagedBy(mgr.GetLocalManager()).
 		Named("xr-rollout-kubeconfigs").
 		For(&corev1.Secret{}).
@@ -260,6 +269,12 @@ func (p *KubeconfigProvider) Reconcile(ctx context.Context, req ctrl.Request) (c
 
 	name, ok := secretClusterName(p.opts, secret)
 	if !ok {
+		if secret.Namespace == p.opts.Namespace && secret.Name != "" {
+			if p.disengage(secret.Name) {
+				logger.Info("disengaged cluster after label removal", "cluster", secret.Name, "secret", secret.Namespace+"/"+secret.Name)
+			}
+			p.clearFailure(secret.Name)
+		}
 		return ctrl.Result{}, nil
 	}
 
@@ -316,13 +331,35 @@ func (p *KubeconfigProvider) Reconcile(ctx context.Context, req ctrl.Request) (c
 		return ctrl.Result{}, fmt.Errorf("engage cluster %s: %w", name, err)
 	}
 
-	previous := p.store(name, &engagedCluster{cluster: cl, cancel: cancel, hash: hash, environment: env, logical: logical})
+	engaged := &engagedCluster{cluster: cl, cancel: cancel, hash: hash, environment: env, logical: logical}
+	previous, stored := p.storeIfRunning(name, engaged)
+	if !stored {
+		cancel()
+		return ctrl.Result{}, nil
+	}
 	if previous != nil && previous.cancel != nil {
 		previous.cancel()
 	}
 	p.clearFailure(name)
+	go p.watchClusterExit(name, engaged, clusterCtx, startErr, logger)
 	logger.Info("engaged cluster", "cluster", logical, "environment", env, "secret", secret.Namespace+"/"+secret.Name)
 	return ctrl.Result{}, nil
+}
+
+func (p *KubeconfigProvider) watchClusterExit(name string, engaged *engagedCluster, clusterCtx context.Context, startErr <-chan error, logger interface{ Error(error, string, ...any) }) {
+	err := <-startErr
+	if clusterCtx.Err() != nil {
+		return
+	}
+	if !p.disengageIfCurrent(name, engaged) {
+		return
+	}
+	msg := fmt.Sprintf("cluster %s cache stopped", name)
+	if err != nil {
+		msg = fmt.Sprintf("cluster %s cache stopped: %v", name, err)
+	}
+	p.setFailure(name, msg)
+	logger.Error(err, "engaged cluster stopped unexpectedly", "cluster", name)
 }
 
 func (p *KubeconfigProvider) rejectKubeconfig(name, namespace string, err error) {
@@ -349,11 +386,19 @@ func (p *KubeconfigProvider) applyIndexers(ctx context.Context, cl cluster.Clust
 }
 
 func (p *KubeconfigProvider) store(name string, engaged *engagedCluster) *engagedCluster {
+	previous, _ := p.storeIfRunning(name, engaged)
+	return previous
+}
+
+func (p *KubeconfigProvider) storeIfRunning(name string, engaged *engagedCluster) (*engagedCluster, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.stopped {
+		return nil, false
+	}
 	previous := p.clusters[name]
 	p.clusters[name] = engaged
-	return previous
+	return previous, true
 }
 
 func (p *KubeconfigProvider) disengage(name string) bool {
@@ -368,6 +413,32 @@ func (p *KubeconfigProvider) disengage(name string) bool {
 	}
 	delete(p.clusters, name)
 	return true
+}
+
+func (p *KubeconfigProvider) disengageIfCurrent(name string, target *engagedCluster) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	engaged, ok := p.clusters[name]
+	if !ok || engaged != target {
+		return false
+	}
+	if engaged.cancel != nil {
+		engaged.cancel()
+	}
+	delete(p.clusters, name)
+	return true
+}
+
+func (p *KubeconfigProvider) disengageAll() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stopped = true
+	for name, engaged := range p.clusters {
+		if engaged.cancel != nil {
+			engaged.cancel()
+		}
+		delete(p.clusters, name)
+	}
 }
 
 func secretEnvironment(secret *corev1.Secret) string {
