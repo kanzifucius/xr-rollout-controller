@@ -99,11 +99,11 @@ func newListCommand(cluster func() (client.Client, error), output *string) *cobr
 		Short: "List CompositionRollout objects on this context",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
+			cl, err := cluster()
+			if err != nil {
+				return err
+			}
 			return runWatch(cmd, watch, func() error {
-				cl, err := cluster()
-				if err != nil {
-					return err
-				}
 				var list rolloutsv1alpha1.CompositionRolloutList
 				if err := cl.List(cmd.Context(), &list); err != nil {
 					return fmt.Errorf("list CompositionRollout: %w", err)
@@ -123,11 +123,11 @@ func newGetCommand(cluster func() (client.Client, error), output *string) *cobra
 		Short: "Get one CompositionRollout",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			cl, err := cluster()
+			if err != nil {
+				return err
+			}
 			return runWatch(cmd, watch, func() error {
-				cl, err := cluster()
-				if err != nil {
-					return err
-				}
 				obj := &rolloutsv1alpha1.CompositionRollout{}
 				if err := cl.Get(cmd.Context(), client.ObjectKey{Name: args[0]}, obj); err != nil {
 					return fmt.Errorf("get CompositionRollout %s: %w", args[0], err)
@@ -165,11 +165,11 @@ func pipelineRun(cluster func() (client.Client, error), output *string) func(*co
 		if err != nil {
 			return err
 		}
+		cl, err := cluster()
+		if err != nil {
+			return err
+		}
 		return runWatch(cmd, watch, func() error {
-			cl, err := cluster()
-			if err != nil {
-				return err
-			}
 			if len(args) == 1 {
 				obj := &rolloutsv1alpha1.PromotionPipeline{}
 				if err := cl.Get(cmd.Context(), client.ObjectKey{Name: args[0]}, obj); err != nil {
@@ -347,6 +347,8 @@ func writePipelineTrigger(w interface{ Write([]byte) (int, error) }, format, nam
 	}
 }
 
+var watchInterval = PollInterval
+
 func runWatch(cmd *cobra.Command, watch bool, render func() error) error {
 	if err := render(); err != nil {
 		return err
@@ -354,7 +356,7 @@ func runWatch(cmd *cobra.Command, watch bool, render func() error) error {
 	if !watch {
 		return nil
 	}
-	ticker := time.NewTicker(PollInterval)
+	ticker := time.NewTicker(watchInterval)
 	defer ticker.Stop()
 	for {
 		select {
