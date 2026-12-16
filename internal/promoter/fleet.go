@@ -103,6 +103,11 @@ func countFleet(
 	selector *metav1.LabelSelector,
 	read func(clusterName, rolloutName, composition, wantRevision string) (ClusterView, error),
 ) (int, int, error) {
+	// A predecessor can engage after discovery. Other clusters' rollout
+	// names alone cannot establish its fleet denominator.
+	if catalog.listed != nil && !catalog.listed[fromName] {
+		return 0, 0, fmt.Errorf("fleet on %s was not listed during discovery", fromName)
+	}
 	matching := 0
 	completed := 0
 	for _, rolloutName := range catalog.rollouts {
@@ -112,6 +117,11 @@ func countFleet(
 		view, err := read(fromName, rolloutName, composition, revision)
 		if err != nil {
 			return 0, 0, err
+		}
+		// Losing the cluster mid-count is not evidence that this rollout
+		// is outside the fleet. A smaller denominator could open the gate.
+		if catalog.listed[fromName] && !view.Engaged {
+			return 0, 0, fmt.Errorf("cluster %s disengaged while counting the fleet", fromName)
 		}
 		inFleet, err := inPromotionFleet(view, composition, selector)
 		if err != nil {

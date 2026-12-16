@@ -114,7 +114,7 @@ func TestWriteStatusSkipsUnchangedPipelineStatus(t *testing.T) {
 
 	r := &PromoterReconciler{Local: cl}
 	before := pipeline.Status.DeepCopy()
-	if err := r.writeStatus(context.Background(), pipeline, before, nil); err != nil {
+	if err := r.writeStatus(context.Background(), pipeline, before, nil, nil); err != nil {
 		t.Fatalf("first writeStatus: %v", err)
 	}
 	if updates.Load() != 1 {
@@ -122,7 +122,7 @@ func TestWriteStatusSkipsUnchangedPipelineStatus(t *testing.T) {
 	}
 
 	beforeSecond := pipeline.Status.DeepCopy()
-	if err := r.writeStatus(context.Background(), pipeline, beforeSecond, nil); err != nil {
+	if err := r.writeStatus(context.Background(), pipeline, beforeSecond, nil, nil); err != nil {
 		t.Fatalf("second writeStatus: %v", err)
 	}
 	if updates.Load() != 1 {
