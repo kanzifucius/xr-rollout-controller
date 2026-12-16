@@ -3,7 +3,7 @@ Copyright 2026 Ricardo Pinto.
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
- You may obtain a copy of the License at
+You may obtain a copy of the License at
 
     http://www.apache.org/licenses/LICENSE-2.0
 
@@ -22,6 +22,7 @@ import (
 )
 
 func TestEvaluateSoakHealthyStable(t *testing.T) {
+	t.Parallel()
 	soakStart := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	before := soakStart.Add(-time.Minute)
 
@@ -37,6 +38,7 @@ func TestEvaluateSoakHealthyStable(t *testing.T) {
 }
 
 func TestEvaluateSoakMidSoakFlipFails(t *testing.T) {
+	t.Parallel()
 	soakStart := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	before := soakStart.Add(-time.Minute)
 
@@ -44,13 +46,30 @@ func TestEvaluateSoakMidSoakFlipFails(t *testing.T) {
 		{ReadyTrue: false, SyncedTrue: true, ReadySince: before, SyncedSince: before},
 	}
 
-	_, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Minute), 1)
+	_, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Minute), 0)
 	if !failed || unhealthy != 1 {
 		t.Fatalf("expected flap failure, got unhealthy=%d failed=%v", unhealthy, failed)
 	}
 }
 
+func TestEvaluateSoakWithinMaxUnhealthyDoesNotFail(t *testing.T) {
+	t.Parallel()
+	soakStart := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
+	before := soakStart.Add(-time.Minute)
+
+	items := []HealthItem{
+		{ReadyTrue: true, SyncedTrue: true, ReadySince: before, SyncedSince: before},
+		{ReadyTrue: false, SyncedTrue: true, ReadySince: before, SyncedSince: before},
+	}
+
+	healthy, unhealthy, failed := EvaluateSoak(items, soakStart, soakStart.Add(time.Minute), 1)
+	if failed || healthy != 1 || unhealthy != 1 {
+		t.Fatalf("expected tolerance within maxUnhealthy=1, got healthy=%d unhealthy=%d failed=%v", healthy, unhealthy, failed)
+	}
+}
+
 func TestEvaluateSoakNotYetStableCountsUnhealthy(t *testing.T) {
+	t.Parallel()
 	soakStart := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	after := soakStart.Add(time.Minute)
 
@@ -65,6 +84,7 @@ func TestEvaluateSoakNotYetStableCountsUnhealthy(t *testing.T) {
 }
 
 func TestEvaluateSoakMaxUnhealthy(t *testing.T) {
+	t.Parallel()
 	soakStart := time.Date(2024, 6, 1, 12, 0, 0, 0, time.UTC)
 	before := soakStart.Add(-time.Minute)
 

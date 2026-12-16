@@ -40,6 +40,19 @@ type compositionReconcileResult struct {
 	requeueAfter time.Duration
 }
 
+func (r *CompositionRolloutReconciler) pauseOnOperationalError(
+	cc clusterClients,
+	cr *rolloutsv1alpha1.CompositionRollout,
+	target rolloutsv1alpha1.CompositionTarget,
+	state *rolloutsv1alpha1.CompositionRolloutState,
+	err error,
+) {
+	if !r.noteCredentialDenied(cc, cr, target, state, err) {
+		r.noteCompositionUnavailable(cc, cr, target, state, err)
+	}
+	metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+}
+
 func (r *CompositionRolloutReconciler) reconcileComposition(
 	ctx context.Context,
 	cc clusterClients,
@@ -49,35 +62,25 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 ) compositionReconcileResult {
 	res := compositionReconcileResult{requeueAfter: periodicRequeue}
 
-	latest, err := r.latestCompositionRevision(ctx, cc, target.Name)
+	latest, err := r.listCompositionRevisions(ctx, cc, target.Name)
 	if err != nil {
-		if !r.noteCredentialDenied(cc, cr, target, state, err) {
-			r.noteCompositionUnavailable(cc, cr, target, state, err)
-		}
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		r.pauseOnOperationalError(cc, cr, target, state, err)
 		return res
 	}
 
 	gvk, err := r.compositeTypeGVK(ctx, cc, target.Name)
 	if err != nil {
-		if !r.noteCredentialDenied(cc, cr, target, state, err) {
-			r.noteCompositionUnavailable(cc, cr, target, state, err)
-		}
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		r.pauseOnOperationalError(cc, cr, target, state, err)
 		return res
 	}
 	if err := r.ensureXRWatch(cc, gvk); err != nil {
-		r.noteCompositionUnavailable(cc, cr, target, state, err)
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		r.pauseOnOperationalError(cc, cr, target, state, err)
 		return res
 	}
 
 	xrs, err := r.listXRs(ctx, cc, gvk)
 	if err != nil {
-		if !r.noteCredentialDenied(cc, cr, target, state, err) {
-			r.noteCompositionUnavailable(cc, cr, target, state, err)
-		}
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
+		r.pauseOnOperationalError(cc, cr, target, state, err)
 		return res
 	}
 
@@ -85,7 +88,8 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	// composition can resume without an explicit Resume trigger.
 	clearCompositionUnavailable(state)
 
-	managed, unmanaged, updated, pending := partitionFleet(xrs, target, latest.name)
+	activeRev := activeRevision(state, latest.name)
+	managed, unmanaged, updated, pending := partitionFleet(xrs, target, activeRev)
 	state.TotalXRs = int32(len(managed) + len(unmanaged))
 	state.UnmanagedXRs = int32(len(unmanaged))
 	state.UpdatedXRs = int32(len(updated))
@@ -118,27 +122,15 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 
 	trigger := rollout.FindPendingTrigger(cr.Spec.Triggers, state.AcknowledgedTriggers, target.Name)
 
-	if cr.Spec.Suspend {
-		state.Phase = rolloutsv1alpha1.PhasePaused
-		if state.PauseReason == nil || state.PauseReason.Reason != rolloutsv1alpha1.PauseReasonSuspended {
-			state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: rolloutsv1alpha1.PauseReasonSuspended, Message: "spec.suspend is true"}
-		}
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res
-	}
-
 	if settleDryRun(cc.environment, cr, state) {
 		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
 		return res
 	}
 
-	targetMissing, err := targetRevisionMissing(ctx, cc, target.Name, state)
-	if err != nil {
-		if !r.noteCredentialDenied(cc, cr, target, state, err) {
-			r.noteCompositionUnavailable(cc, cr, target, state, err)
-		}
-		metrics.SetPhase(cc.cluster, cr.Name, target.Name, state.Phase, r.MetricsAggregateOnly)
-		return res
+	targetMissing := false
+	if state.TargetRevision.Name != "" && phaseTracksTargetRevision(state.Phase) {
+		_, ok := latest.revisions[state.TargetRevision.Name]
+		targetMissing = !ok
 	}
 
 	in := rollout.Input{
@@ -157,10 +149,10 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		TargetRevisionMissing: targetMissing,
 	}
 
-	in.CanaryAllPatched, in.CanaryFailed = r.evaluateCanaryPatchState(ctx, cr, target, state, managed, latest.name)
-	in.CanaryHealthy, in.SoakPassed, in.SoakFailed, in.WaveFailed = r.evaluateHealth(state, cr, managed, pending)
+	in.CanaryAllPatched, in.CanaryFailed = r.evaluateCanaryPatchState(ctx, cr, target, state, managed, activeRev)
+	in.CanaryHealthy, in.SoakPassed, in.SoakFailed, in.WaveFailed = r.evaluateHealth(state, cr, managed, activeRev)
 
-	virtualPending := simulatedPending(pending, state.Simulation(), latest.name, cr.Spec.DryRunEnabled())
+	virtualPending := simulatedPending(pending, state.Simulation(), activeRev, cr.Spec.DryRunEnabled())
 	if state.Phase == rolloutsv1alpha1.PhasePromoting {
 		in.WavesComplete = len(virtualPending) == 0 && state.Wave.Current >= state.Wave.Total && state.Wave.Total > 0
 	}
@@ -248,18 +240,8 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	}
 
 	if out.StartRollout {
-		revMap, err := buildRevisionMap(ctx, cc, target.Name)
-		if err != nil {
-			if r.noteCredentialDenied(cc, cr, target, state, err) {
-				return nil
-			}
-			r.noteCompositionUnavailable(cc, cr, target, state, err)
-			return nil
-		}
 		state.TargetRevision = rolloutsv1alpha1.RevisionInfo{Name: latest.name, Revision: latest.revision}
-		if state.SourceRevision.Name == "" {
-			state.SourceRevision = fleetSourceRevision(managed, revMap)
-		}
+		state.SourceRevision = fleetSourceRevision(managed, latest.revisions)
 		now := metav1.Now()
 		state.StartedAt = &now
 		state.SoakEndsAt = nil
@@ -272,6 +254,8 @@ func (r *CompositionRolloutReconciler) applyTransition(
 			r.noteCompositionUnavailable(cc, cr, target, state, err)
 			return nil
 		}
+		pending = pendingForRevision(managed, latest.name)
+		pendingCount = len(pending)
 		cc.recorder.Eventf(cr, "Normal", "RolloutStarted", "composition %s rollout started for revision %s", target.Name, latest.name)
 		logger.Info("rollout started", append([]any{
 			"from", string(prevPhase),
@@ -279,6 +263,8 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		}, fleetLogValues(state, pendingCount)...)...)
 		loggedTransition = true
 	}
+
+	patchRev := activeRevision(state, latest.name)
 
 	if out.EnterSoak {
 		now := metav1.Now()
@@ -293,7 +279,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	}
 
 	if out.EnterPromoting {
-		remainder := simulatedPending(pending, state.Simulation(), latest.name, cr.Spec.DryRunEnabled())
+		remainder := simulatedPending(pending, state.Simulation(), patchRev, cr.Spec.DryRunEnabled())
 		state.Wave = rolloutsv1alpha1.WaveStatus{Current: 0, Total: r.waveTotal(len(remainder), cr.Spec.Waves.BatchSize)}
 		cc.recorder.Eventf(cr, "Normal", "Approved", "composition %s entering promotion", target.Name)
 		logger.Info("promotion started", append([]any{
@@ -311,11 +297,9 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		ack := rolloutsv1alpha1.AcknowledgedTrigger{
 			Action:         trigger.Action,
 			Revision:       trigger.Revision,
+			Actor:          trigger.Actor,
 			Outcome:        out.TriggerOutcome,
 			AcknowledgedAt: ptrTime(metav1.Now()),
-		}
-		if ack.Revision == "" {
-			ack.Revision = state.TargetRevision.Name
 		}
 		state.AcknowledgedTriggers = append(state.AcknowledgedTriggers, ack)
 		if out.TriggerOutcome == rollout.TriggerOutcomeStale {
@@ -325,13 +309,13 @@ func (r *CompositionRolloutReconciler) applyTransition(
 
 	switch state.Phase {
 	case rolloutsv1alpha1.PhaseCanarying:
-		return r.patchCanaries(ctx, cc, cr, target, state, managed, latest.name)
+		return r.patchCanaries(ctx, cc, cr, target, state, managed, patchRev)
 	case rolloutsv1alpha1.PhasePromoting:
 		wavePending := pending
 		if cr.Spec.DryRunEnabled() {
-			wavePending = simulatedPending(pending, state.Simulation(), latest.name, true)
+			wavePending = simulatedPending(pending, state.Simulation(), patchRev, true)
 		}
-		return r.promoteWave(ctx, cc, cr, target, state, wavePending, latest.name)
+		return r.promoteWave(ctx, cc, cr, target, state, wavePending, patchRev)
 	case rolloutsv1alpha1.PhaseIdle,
 		rolloutsv1alpha1.PhaseSoaking,
 		rolloutsv1alpha1.PhaseAwaitingApproval,
@@ -343,6 +327,16 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		_ = impossiblePhase(state.Phase)
 		return nil
 	}
+}
+
+func pendingForRevision(managed []unstructured.Unstructured, revName string) []unstructured.Unstructured {
+	out := make([]unstructured.Unstructured, 0, len(managed))
+	for i := range managed {
+		if xp.GetCompositionRevisionRef(&managed[i]) != revName {
+			out = append(out, managed[i])
+		}
+	}
+	return out
 }
 
 func ptrTime(t metav1.Time) *metav1.Time {
@@ -402,18 +396,16 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		})
 	}
 
+	managedByKey := indexXRsByKey(managed)
 	labelMatch := func(c rollout.Candidate) bool {
 		if cr.Spec.Canary.LabelSelector == nil {
 			return true
 		}
-		for i := range managed {
-			u := &managed[i]
-			if u.GetName() != c.Name || u.GetNamespace() != c.Namespace {
-				continue
-			}
-			return xp.MatchesXRSelector(u, nil, cr.Spec.Canary.LabelSelector)
+		u, ok := managedByKey[rolloutsv1alpha1.XRKey(c.Namespace, c.Name)]
+		if !ok {
+			return false
 		}
-		return false
+		return xp.MatchesXRSelector(u, nil, cr.Spec.Canary.LabelSelector)
 	}
 
 	selected, err := rollout.SelectCanaries(
@@ -462,11 +454,7 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 	managed []unstructured.Unstructured,
 	revName string,
 ) error {
-	canarySet := map[string]struct{}{}
-	for i := range state.Canary.Selected {
-		ref := state.Canary.Selected[i]
-		canarySet[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = struct{}{}
-	}
+	canarySet := canaryKeySet(state.Canary.Selected)
 
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
 	var firstErr error
@@ -498,7 +486,7 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 			continue
 		}
 		if cr.Spec.DryRunEnabled() {
-			if added {
+			if added && cc.recorder != nil {
 				cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", target.Name, ref.String(), revName)
 			}
 			continue
@@ -512,7 +500,9 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 		state.PhaseBeforePause = rolloutsv1alpha1.PhaseCanarying
 		state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: msg}
 		metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
-		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+		if cc.recorder != nil {
+			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+		}
 		logger.Info("rollout paused", append([]any{"from", string(rolloutsv1alpha1.PhaseCanarying), "failedXRs", len(failedRefs)}, fleetLogValues(state, 0)...)...)
 	}
 	return nil
@@ -531,11 +521,7 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		return nil
 	}
 
-	canarySet := map[string]struct{}{}
-	for i := range state.Canary.Selected {
-		ref := state.Canary.Selected[i]
-		canarySet[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = struct{}{}
-	}
+	canarySet := canaryKeySet(state.Canary.Selected)
 
 	nonCanaryPending := make([]rollout.Candidate, 0, len(pending))
 	for i := range pending {
@@ -573,16 +559,18 @@ func (r *CompositionRolloutReconciler) promoteWave(
 				metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
 				return nil
 			}
-			if added {
+			if added && cc.recorder != nil {
 				cc.recorder.Eventf(cr, "Normal", "DryRun", "composition %s would set %s compositionRevisionRef to %s", target.Name, ref.String(), revName)
 			}
 		}
 	} else {
+		pendingByKey := indexXRsByKey(pending)
 		sem := semaphore.NewWeighted(int64(cr.Spec.Waves.MaxConcurrent()))
 		var wg sync.WaitGroup
 		var mu sync.Mutex
 		var firstErr error
 		var failedRefs []string
+		waveNo := state.Wave.Current + 1
 		for i := range wave {
 			c := wave[i]
 			if err := sem.Acquire(ctx, 1); err != nil {
@@ -592,7 +580,9 @@ func (r *CompositionRolloutReconciler) promoteWave(
 				state.PhaseBeforePause = rolloutsv1alpha1.PhasePromoting
 				state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: msg}
 				metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
-				cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+				if cc.recorder != nil {
+					cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+				}
 				wg.Wait()
 				return nil
 			}
@@ -600,12 +590,11 @@ func (r *CompositionRolloutReconciler) promoteWave(
 			go func(c rollout.Candidate) {
 				defer wg.Done()
 				defer sem.Release(1)
-				u, ok := findXR(pending, c.Namespace, c.Name)
+				u, ok := pendingByKey[rolloutsv1alpha1.XRKey(c.Namespace, c.Name)]
 				if !ok {
 					return
 				}
 				ref := rolloutsv1alpha1.XRRef{Namespace: c.Namespace, Name: c.Name}
-				waveNo := state.Wave.Current + 1
 				logger.V(1).Info("patching XR revision",
 					"xr", ref.String(), "revision", revName, "stage", "Wave", "wave", waveNo)
 				_, err := applyRevision(false, state, ref, revName, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
@@ -633,7 +622,9 @@ func (r *CompositionRolloutReconciler) promoteWave(
 			state.PhaseBeforePause = rolloutsv1alpha1.PhasePromoting
 			state.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: msg}
 			metrics.IncPause(cc.cluster, cr.Name, target.Name, reason, r.MetricsAggregateOnly)
-			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+			if cc.recorder != nil {
+				cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "composition %s paused: %s", target.Name, msg)
+			}
 			logger.Info("rollout paused", append([]any{"from", string(rolloutsv1alpha1.PhasePromoting), "failedXRs", len(failedRefs)}, fleetLogValues(state, 0)...)...)
 			return nil
 		}
@@ -646,22 +637,15 @@ func (r *CompositionRolloutReconciler) promoteWave(
 	now := metav1.Now()
 	end := metav1.NewTime(now.Add(cr.Spec.Waves.WaveSoak.Duration))
 	state.Wave.WaveEndsAt = &end
-	cc.recorder.Eventf(cr, "Normal", "WaveStarted", "composition %s wave %d", target.Name, state.Wave.Current)
+	if cc.recorder != nil {
+		cc.recorder.Eventf(cr, "Normal", "WaveStarted", "composition %s wave %d", target.Name, state.Wave.Current)
+	}
 	rolloutLogger(ctx, cc, cr, target.Name).Info("wave started", append([]any{
 		"waveSize", len(wave),
 		"remainingPending", len(nonCanaryPending) - len(wave),
 		"waveEndsAt", end.Format(time.RFC3339),
 	}, fleetLogValues(state, len(nonCanaryPending)-len(wave))...)...)
 	return nil
-}
-
-func findXR(items []unstructured.Unstructured, ns, name string) (*unstructured.Unstructured, bool) {
-	for i := range items {
-		if items[i].GetNamespace() == ns && items[i].GetName() == name {
-			return &items[i], true
-		}
-	}
-	return nil, false
 }
 
 func (r *CompositionRolloutReconciler) waveTotal(pendingCount int, batch intstr.IntOrString) int32 {

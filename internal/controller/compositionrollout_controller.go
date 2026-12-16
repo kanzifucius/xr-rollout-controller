@@ -31,8 +31,10 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
+	"sigs.k8s.io/controller-runtime/pkg/log"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
+	"github.com/kanzifucius/xr-rollout-controller/internal/metrics"
 )
 
 const defaultFieldManager = "xr-rollout-controller"
@@ -110,33 +112,30 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 			fmt.Errorf("list CompositionRollouts for overlap: %w", err))
 	}
 	if overlap {
-		cr.Status.ObservedGeneration = cr.Generation
 		for i := range targets {
 			st := findCompositionState(&cr.Status, targets[i].Name)
-			st.Phase = rolloutsv1alpha1.PhasePaused
-			st.PauseReason = &rolloutsv1alpha1.PauseReason{
-				Reason:  rolloutsv1alpha1.PauseReasonOverlap,
-				Message: message,
-			}
+			pauseWithReason(st, rolloutsv1alpha1.PauseReasonOverlap, message)
+			metrics.SetPhase(cc.cluster, cr.Name, targets[i].Name, st.Phase, r.MetricsAggregateOnly)
 		}
-		updateRolloutConditions(cr)
-		r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
-		if err := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
+		if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
 			return ctrl.Result{}, err
 		}
-		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "%s", message)
+		if cc.recorder != nil {
+			cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "%s", message)
+		}
 		return ctrl.Result{RequeueAfter: periodicRequeue}, nil
 	}
 
 	if cr.Spec.Suspend {
 		for i := range targets {
 			st := findCompositionState(&cr.Status, targets[i].Name)
-			st.Phase = rolloutsv1alpha1.PhasePaused
-			st.PauseReason = &rolloutsv1alpha1.PauseReason{
-				Reason:  rolloutsv1alpha1.PauseReasonSuspended,
-				Message: "spec.suspend is true",
-			}
+			pauseWithReason(st, rolloutsv1alpha1.PauseReasonSuspended, "spec.suspend is true")
+			metrics.SetPhase(cc.cluster, cr.Name, targets[i].Name, st.Phase, r.MetricsAggregateOnly)
 		}
+		if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
+			return ctrl.Result{}, err
+		}
+		return ctrl.Result{RequeueAfter: periodicRequeue}, nil
 	}
 
 	minRequeue := periodicRequeue
@@ -146,6 +145,8 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		if state.Phase == "" {
 			state.Phase = rolloutsv1alpha1.PhaseIdle
 		}
+		clearIdlePause(state, rolloutsv1alpha1.PauseReasonOverlap)
+		clearIdlePause(state, rolloutsv1alpha1.PauseReasonSuspended)
 
 		compRes := r.reconcileComposition(ctx, cc, cr, target, state)
 		if compRes.requeueAfter > 0 && compRes.requeueAfter < minRequeue {
@@ -153,14 +154,70 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 		}
 	}
 
-	cr.Status.ObservedGeneration = cr.Generation
-	updateRolloutConditions(cr)
-	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
-	if err := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
+	if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
 		return ctrl.Result{}, err
 	}
 
 	return ctrl.Result{RequeueAfter: minRequeue}, nil
+}
+
+// finalizeStatus persists status before delivering webhooks so a 409 Conflict
+// or transient write failure does not duplicate notifications on retry.
+func (r *CompositionRolloutReconciler) finalizeStatus(
+	ctx context.Context,
+	cc clusterClients,
+	cr *rolloutsv1alpha1.CompositionRollout,
+	beforeRollouts []rolloutsv1alpha1.CompositionRolloutState,
+	beforeStatus *rolloutsv1alpha1.CompositionRolloutStatus,
+) error {
+	cr.Status.ObservedGeneration = cr.Generation
+	updateRolloutConditions(cr)
+	if err := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
+		return err
+	}
+	if len(cr.Spec.Notifications) == 0 {
+		return nil
+	}
+	missesBefore := cloneNotificationMisses(cr.Status.NotificationMisses)
+	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
+	if !equality.Semantic.DeepEqual(missesBefore, cr.Status.NotificationMisses) {
+		if err := cc.apiClient().Status().Update(ctx, cr); err != nil {
+			log.FromContext(ctx).Error(err, "update notification misses", "rollout", cr.Name)
+		}
+	}
+	return nil
+}
+
+func pauseWithReason(st *rolloutsv1alpha1.CompositionRolloutState, reason, message string) {
+	if st.Phase != rolloutsv1alpha1.PhasePaused {
+		prev := st.Phase
+		if prev == "" {
+			prev = rolloutsv1alpha1.PhaseIdle
+		}
+		st.PhaseBeforePause = prev
+	}
+	st.Phase = rolloutsv1alpha1.PhasePaused
+	st.PauseReason = &rolloutsv1alpha1.PauseReason{
+		Reason:  reason,
+		Message: message,
+	}
+}
+
+// clearIdlePause restores an Idle composition after an object-wide pause
+// (such as spec.suspend or overlap) is lifted, because Idle compositions have
+// no target revision and cannot be resumed with a manual Resume trigger.
+func clearIdlePause(st *rolloutsv1alpha1.CompositionRolloutState, reason string) {
+	if st.Phase != rolloutsv1alpha1.PhasePaused || st.PauseReason == nil || st.PauseReason.Reason != reason {
+		return
+	}
+	wasIdle := st.PhaseBeforePause == rolloutsv1alpha1.PhaseIdle ||
+		(st.PhaseBeforePause == "" && st.TargetRevision.Name == "")
+	if !wasIdle {
+		return
+	}
+	st.Phase = rolloutsv1alpha1.PhaseIdle
+	st.PhaseBeforePause = ""
+	st.PauseReason = nil
 }
 
 // updateStatusIfChanged skips the write when nothing changed, so an idle reconcile

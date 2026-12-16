@@ -62,32 +62,14 @@ func credentialFailure(src ClusterSource, name string) string {
 
 func (r *CompositionRolloutReconciler) writeCredentialPause(ctx context.Context, cr *rolloutsv1alpha1.CompositionRollout, message string) (ctrl.Result, error) {
 	beforeRollouts := cloneRolloutStates(cr.Status.Rollouts)
-	cr.Status.ObservedGeneration = cr.Generation
-	names := claimedCompositionNames(cr)
-	if len(names) == 0 {
-		for i := range cr.Spec.Compositions {
-			names = append(names, cr.Spec.Compositions[i].Name)
-		}
-	}
-	for _, name := range names {
+	beforeStatus := cr.Status.DeepCopy()
+	for _, name := range claimedCompositionNames(cr) {
 		st := findCompositionState(&cr.Status, name)
-		if st.Phase != rolloutsv1alpha1.PhasePaused {
-			prev := st.Phase
-			if prev == "" {
-				prev = rolloutsv1alpha1.PhaseIdle
-			}
-			st.PhaseBeforePause = prev
-		}
-		st.Phase = rolloutsv1alpha1.PhasePaused
-		st.PauseReason = &rolloutsv1alpha1.PauseReason{
-			Reason:  rolloutsv1alpha1.PauseReasonCredentialUnavailable,
-			Message: message,
-		}
+		pauseWithReason(st, rolloutsv1alpha1.PauseReasonCredentialUnavailable, message)
 	}
-	updateRolloutConditions(cr)
 	// The kubeconfig annotation is unread, so environment stays empty.
-	r.deliverNotifications(ctx, r.Client, r.Recorder, cr.Spec.Cluster, "", beforeRollouts, cr)
-	if err := r.Status().Update(ctx, cr); err != nil {
+	cc := clusterClients{api: r.Client, recorder: r.Recorder, cluster: cr.Spec.Cluster}
+	if err := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); err != nil {
 		return ctrl.Result{}, err
 	}
 	if r.Recorder != nil {
@@ -122,20 +104,11 @@ func (r *CompositionRolloutReconciler) writeExpandCredentialDenied(
 	beforeStatus *rolloutsv1alpha1.CompositionRolloutStatus,
 	err error,
 ) (ctrl.Result, error) {
-	names := claimedCompositionNames(cr)
-	if len(names) == 0 {
-		for i := range cr.Spec.Compositions {
-			names = append(names, cr.Spec.Compositions[i].Name)
-		}
-	}
-	for _, name := range names {
+	for _, name := range claimedCompositionNames(cr) {
 		st := findCompositionState(&cr.Status, name)
 		_ = r.noteCredentialDenied(cc, cr, rolloutsv1alpha1.CompositionTarget{Name: name}, st, err)
 	}
-	cr.Status.ObservedGeneration = cr.Generation
-	updateRolloutConditions(cr)
-	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
-	if uerr := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); uerr != nil {
+	if uerr := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); uerr != nil {
 		return ctrl.Result{}, uerr
 	}
 	return ctrl.Result{RequeueAfter: periodicRequeue}, nil
@@ -165,18 +138,7 @@ func (r *CompositionRolloutReconciler) noteCredentialDenied(
 	already := state.Phase == rolloutsv1alpha1.PhasePaused &&
 		state.PauseReason != nil &&
 		state.PauseReason.Reason == rolloutsv1alpha1.PauseReasonCredentialDenied
-	if state.Phase != rolloutsv1alpha1.PhasePaused {
-		prev := state.Phase
-		if prev == "" {
-			prev = rolloutsv1alpha1.PhaseIdle
-		}
-		state.PhaseBeforePause = prev
-	}
-	state.Phase = rolloutsv1alpha1.PhasePaused
-	state.PauseReason = &rolloutsv1alpha1.PauseReason{
-		Reason:  rolloutsv1alpha1.PauseReasonCredentialDenied,
-		Message: err.Error(),
-	}
+	pauseWithReason(state, rolloutsv1alpha1.PauseReasonCredentialDenied, err.Error())
 	if !already {
 		metrics.IncPause(cc.cluster, cr.Name, target.Name, rolloutsv1alpha1.PauseReasonCredentialDenied, r.MetricsAggregateOnly)
 		if cc.recorder != nil {

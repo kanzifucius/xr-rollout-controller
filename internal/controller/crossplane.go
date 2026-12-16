@@ -38,11 +38,12 @@ var (
 )
 
 type revisionRecord struct {
-	name     string
-	revision int64
+	name      string
+	revision  int64
+	revisions map[string]int64
 }
 
-func (r *CompositionRolloutReconciler) latestCompositionRevision(ctx context.Context, cc clusterClients, compositionName string) (revisionRecord, error) {
+func (r *CompositionRolloutReconciler) listCompositionRevisions(ctx context.Context, cc clusterClients, compositionName string) (revisionRecord, error) {
 	ul, err := cc.dynamic.Resource(compositionRevisionGVR).List(ctx, metav1.ListOptions{
 		LabelSelector: xp.CompositionNameLabel + "=" + compositionName,
 	})
@@ -51,17 +52,20 @@ func (r *CompositionRolloutReconciler) latestCompositionRevision(ctx context.Con
 	}
 
 	var best revisionRecord
+	revByName := make(map[string]int64, len(ul.Items))
 	for i := range ul.Items {
 		rev := ul.Items[i]
 		revNum, _, _ := unstructured.NestedInt64(rev.Object, "spec", "revision")
 		name := rev.GetName()
-		if best.name == "" || revNum > best.revision {
+		revByName[name] = revNum
+		if best.name == "" || revNum > best.revision || (revNum == best.revision && name > best.name) {
 			best = revisionRecord{name: name, revision: revNum}
 		}
 	}
 	if best.name == "" {
 		return revisionRecord{}, fmt.Errorf("no composition revisions for %q", compositionName)
 	}
+	best.revisions = revByName
 	return best, nil
 }
 
@@ -108,29 +112,15 @@ func fleetSourceRevision(managed []unstructured.Unstructured, revByName map[stri
 		nameForNum[revNum] = revName
 	}
 	var bestNum int64 = -1
+	bestCount := -1
 	for n, c := range counts {
-		if bestNum < 0 || c > counts[bestNum] {
+		if bestNum < 0 || c > bestCount || (c == bestCount && n > bestNum) {
 			bestNum = n
+			bestCount = c
 		}
 	}
 	if bestNum < 0 {
 		return rolloutsv1alpha1.RevisionInfo{}
 	}
 	return rolloutsv1alpha1.RevisionInfo{Name: nameForNum[bestNum], Revision: bestNum}
-}
-
-func buildRevisionMap(ctx context.Context, cc clusterClients, compositionName string) (map[string]int64, error) {
-	ul, err := cc.dynamic.Resource(compositionRevisionGVR).List(ctx, metav1.ListOptions{
-		LabelSelector: xp.CompositionNameLabel + "=" + compositionName,
-	})
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]int64, len(ul.Items))
-	for i := range ul.Items {
-		rev := ul.Items[i]
-		revNum, _, _ := unstructured.NestedInt64(rev.Object, "spec", "revision")
-		out[rev.GetName()] = revNum
-	}
-	return out, nil
 }

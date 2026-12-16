@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -48,6 +49,11 @@ type ClusterSource interface {
 	Engagement(clusterName string) (environment string, engaged bool)
 }
 
+type cachedDynamic struct {
+	cl  cluster.Cluster
+	dyn dynamic.Interface
+}
+
 // RemoteReconciler watches spoke Compositions, CompositionRevisions, and composite
 // resources, and reconciles the hub CompositionRollout for that cluster.
 // The CompositionRollout object and its status stay on the hub.
@@ -57,6 +63,9 @@ type RemoteReconciler struct {
 	Hub       client.Client
 	Namespace string
 	mc        mccontroller.Controller
+
+	dynMu      sync.Mutex
+	dynClients map[string]cachedDynamic
 }
 
 // Reconcile handles a spoke event that names a hub CompositionRollout.
@@ -122,8 +131,7 @@ func (r *RemoteReconciler) clientsFor(ctx context.Context, cr *rolloutsv1alpha1.
 			message: fmt.Sprintf("get cluster %s: %v", name, err),
 		}
 	}
-	cfg := cl.GetConfig()
-	dyn, err := dynamic.NewForConfig(cfg)
+	dyn, err := r.dynamicFor(name, cl)
 	if err != nil {
 		return clusterClients{}, fmt.Errorf("dynamic client for %s: %w", name, err)
 	}
@@ -138,6 +146,23 @@ func (r *RemoteReconciler) clientsFor(ctx context.Context, cr *rolloutsv1alpha1.
 		scheme:      cl.GetScheme(),
 		clusterObj:  cl,
 	}, nil
+}
+
+func (r *RemoteReconciler) dynamicFor(name string, cl cluster.Cluster) (dynamic.Interface, error) {
+	r.dynMu.Lock()
+	defer r.dynMu.Unlock()
+	if cached, ok := r.dynClients[name]; ok && cached.cl == cl {
+		return cached.dyn, nil
+	}
+	dyn, err := dynamic.NewForConfig(cl.GetConfig())
+	if err != nil {
+		return nil, err
+	}
+	if r.dynClients == nil {
+		r.dynClients = map[string]cachedDynamic{}
+	}
+	r.dynClients[name] = cachedDynamic{cl: cl, dyn: dyn}
+	return dyn, nil
 }
 
 // SetupWithManager registers CompositionRevision and Composition watches on
@@ -178,19 +203,25 @@ func (r *RemoteReconciler) enqueueRevision(clusterName string, _ cluster.Cluster
 		if compName == "" {
 			return nil
 		}
-		return r.requests(ctx, clusterName, compName)
+		return r.requests(ctx, clusterName, compName, "")
 	})
 	return mchandler.ForCluster(inner, clusterName)
 }
 
 func (r *RemoteReconciler) enqueueComposition(clusterName string, _ cluster.Cluster) handler.TypedEventHandler[client.Object, mcreconcile.Request] {
 	inner := handler.EnqueueRequestsFromMapFunc(func(ctx context.Context, obj client.Object) []reconcile.Request {
-		return r.requests(ctx, clusterName, obj.GetName())
+		group := ""
+		if u, ok := obj.(*unstructured.Unstructured); ok {
+			if ref, ok := compositionRefFromUnstructured(u); ok {
+				group = ref.group
+			}
+		}
+		return r.requests(ctx, clusterName, obj.GetName(), group)
 	})
 	return mchandler.ForCluster(inner, clusterName)
 }
 
-func (r *RemoteReconciler) requests(ctx context.Context, clientName, compName string) []reconcile.Request {
+func (r *RemoteReconciler) requests(ctx context.Context, clientName, compName, group string) []reconcile.Request {
 	if r.Hub == nil || clientName == "" || compName == "" {
 		return nil
 	}
@@ -201,16 +232,12 @@ func (r *RemoteReconciler) requests(ctx context.Context, clientName, compName st
 	reqs := make([]reconcile.Request, 0, len(list.Items))
 	for i := range list.Items {
 		item := &list.Items[i]
-		if !compositionListed(item, compName) {
+		if !claimsComposition(item, compName, group) {
 			continue
 		}
 		reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Name: item.Name}})
 	}
 	return reqs
-}
-
-func compositionListed(cr *rolloutsv1alpha1.CompositionRollout, name string) bool {
-	return claimsComposition(cr, name, "")
 }
 
 // watchRemoteXRs registers a lazy XR watch on one engaged cluster.
@@ -234,7 +261,7 @@ func (r *CompositionRolloutReconciler) watchRemoteXRs(cc clusterClients, key xrW
 			if compName == "" {
 				return nil
 			}
-			return r.remote.requests(ctx, clusterName, compName)
+			return r.remote.requests(ctx, clusterName, compName, "")
 		})
 		return mchandler.TypedForCluster(inner, clusterName)
 	}

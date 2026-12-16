@@ -26,7 +26,6 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/builder"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/cluster"
-	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/event"
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
@@ -94,7 +93,11 @@ func (r *CompositionRolloutReconciler) mapComposition(ctx context.Context, cc cl
 	if !ok {
 		return nil
 	}
-	return r.requestsForComposition(ctx, cc, u.GetName())
+	group := ""
+	if ref, ok := compositionRefFromUnstructured(u); ok {
+		group = ref.group
+	}
+	return r.requestsForCompositionWithGroup(ctx, cc, u.GetName(), group)
 }
 
 func (r *CompositionRolloutReconciler) mapXRToRollout(ctx context.Context, cc clusterClients, obj client.Object) []reconcile.Request {
@@ -110,7 +113,11 @@ func (r *CompositionRolloutReconciler) mapXRToRollout(ctx context.Context, cc cl
 }
 
 func (r *CompositionRolloutReconciler) requestsForComposition(ctx context.Context, cc clusterClients, compName string) []reconcile.Request {
-	crList, err := r.listRolloutsForComposition(ctx, cc, compName)
+	return r.requestsForCompositionWithGroup(ctx, cc, compName, "")
+}
+
+func (r *CompositionRolloutReconciler) requestsForCompositionWithGroup(ctx context.Context, cc clusterClients, compName, group string) []reconcile.Request {
+	crList, err := r.listRolloutsForComposition(ctx, cc, compName, group)
 	if err != nil {
 		return nil
 	}
@@ -173,5 +180,3 @@ func xrWatchCurrent(watches *sync.Map, key xrWatchKey, cc clusterClients) bool {
 	prevCluster, ok := prev.(cluster.Cluster)
 	return ok && prevCluster == cc.clusterObj
 }
-
-var _ controller.Controller

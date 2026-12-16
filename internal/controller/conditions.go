@@ -17,9 +17,10 @@ limitations under the License.
 package controller
 
 import (
-	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 )
 
 func setCondition(conds *[]metav1.Condition, condType string, status metav1.ConditionStatus, reason, message string) {

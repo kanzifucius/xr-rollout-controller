@@ -45,18 +45,7 @@ func (r *CompositionRolloutReconciler) noteCompositionUnavailable(
 		state.PauseReason != nil &&
 		state.PauseReason.Reason == rolloutsv1alpha1.PauseReasonCompositionUnavailable &&
 		state.PauseReason.Message == err.Error()
-	if state.Phase != rolloutsv1alpha1.PhasePaused {
-		prev := state.Phase
-		if prev == "" {
-			prev = rolloutsv1alpha1.PhaseIdle
-		}
-		state.PhaseBeforePause = prev
-	}
-	state.Phase = rolloutsv1alpha1.PhasePaused
-	state.PauseReason = &rolloutsv1alpha1.PauseReason{
-		Reason:  rolloutsv1alpha1.PauseReasonCompositionUnavailable,
-		Message: err.Error(),
-	}
+	pauseWithReason(state, rolloutsv1alpha1.PauseReasonCompositionUnavailable, err.Error())
 	if already {
 		return
 	}
@@ -93,20 +82,11 @@ func (r *CompositionRolloutReconciler) writeGovernedExpandFailed(
 	err error,
 ) (ctrl.Result, error) {
 	wrapped := fmt.Errorf("list Compositions for apiGroups: %w", err)
-	names := claimedCompositionNames(cr)
-	if len(names) == 0 {
-		for i := range cr.Spec.Compositions {
-			names = append(names, cr.Spec.Compositions[i].Name)
-		}
-	}
-	for _, name := range names {
+	for _, name := range claimedCompositionNames(cr) {
 		st := findCompositionState(&cr.Status, name)
 		r.noteCompositionUnavailable(cc, cr, rolloutsv1alpha1.CompositionTarget{Name: name}, st, wrapped)
 	}
-	cr.Status.ObservedGeneration = cr.Generation
-	updateRolloutConditions(cr)
-	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, beforeRollouts, cr)
-	if uerr := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); uerr != nil {
+	if uerr := r.finalizeStatus(ctx, cc, cr, beforeRollouts, beforeStatus); uerr != nil {
 		return ctrl.Result{}, uerr
 	}
 	return ctrl.Result{RequeueAfter: periodicRequeue}, nil
