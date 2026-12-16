@@ -910,6 +910,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#remote-discovery-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remote discovery failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#optional-hop-rules" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1365,6 +1376,17 @@
     <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
       
         <li class="md-nav__item">
+  <a href="#remote-discovery-failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Remote discovery failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#optional-hop-rules" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1507,6 +1529,9 @@
 <p>Apply spoke <code>CompositionRollout</code> objects with server-side apply, so GitOps does not own the promoter's trigger key. <code>spec.triggers</code> is a map keyed by composition, action, and revision. The controller acknowledges a trigger in status. It does not delete it.</p>
 <p>A spoke <code>CompositionRollout</code> with <code>spec.dryRun: true</code> does not receive <code>Start</code>. A predecessor that is a dry run does not open the next cluster. The hop reason is <code>DryRun</code>. Set <code>spec.dryRunChain: true</code> to record that <code>Start</code> on the pipeline instead. The trigger is still not written. See <a href="#optional-hop-rules">Optional hop rules</a>.</p>
 <p>On each spoke, bind the kubeconfig user to the ClusterRole in <code>config/rbac/promoter_remote_role.yaml</code> (also at <code>charts/xr-rollout-controller/files/promoter-remote-rbac.yaml</code>). The role name is <code>xr-rollout-promoter</code>. It can read rollout status and patch <code>spec.triggers</code>. It cannot write status, and it cannot touch XRs. The XR aggregate role stays on the spoke controller's ServiceAccount.</p>
+<h2 id="remote-discovery-failures">Remote discovery failures<a class="headerlink" href="#remote-discovery-failures" title="Permanent link">&para;</a></h2>
+<p>If the promoter cannot get a client or list all <code>CompositionRollout</code> objects on a spoke, the pipeline's <code>Blocked</code> condition names the affected clusters with reason <code>ReadFailed</code>. Known hops into and out of those clusters show <code>Wait</code> with the same reason. For example, if discovery fails on <code>test</code>, <code>dev</code> → <code>test</code> and <code>test</code> → <code>acc</code> wait. <code>acc</code> → <code>prod</code> can still progress if <code>acc</code> has completed the revision and the hop meets its own rules.</p>
+<p>The promoter retries discovery automatically. A <code>Skip</code> cannot override a read failure. The promoter never uses a partial list or previous hop status to calculate <code>minCompletedPercent</code>. A cluster that has not engaged still follows the separate <code>ClusterNotEngaged</code> rules.</p>
 <h2 id="optional-hop-rules">Optional hop rules<a class="headerlink" href="#optional-hop-rules" title="Permanent link">&para;</a></h2>
 <p>Leave these fields unset and the promoter writes <code>Start</code> as soon as the previous cluster has completed that revision. <code>dev</code> and <code>test</code> stay on that default. <code>acc</code> and <code>prod</code> can opt in. None of these fields patch an XR, write <code>compositionUpdatePolicy</code>, or delete a trigger.</p>
 <h3 id="approval">Approval<a class="headerlink" href="#approval" title="Permanent link">&para;</a></h3>
