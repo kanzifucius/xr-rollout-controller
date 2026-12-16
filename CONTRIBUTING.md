@@ -61,7 +61,6 @@ make run
 | Flag | Default | Purpose |
 |------|---------|---------|
 | `--environment` | `dev` | Selects `spec.promotion.environments[name]` (or `defaultPolicy`) |
-| `--force-ownership` | `false` | Force SSA field ownership on XR revision refs |
 | `--metrics-aggregate-only` | `false` | Drop per-composition Prometheus labels |
 
 ```bash

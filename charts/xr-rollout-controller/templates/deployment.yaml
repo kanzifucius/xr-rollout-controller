@@ -44,9 +44,6 @@ spec:
             - {{ printf "--metrics-bind-address=:%v" .Values.metrics.service.port | quote }}
             {{- end }}
             - {{ printf "--environment=%s" .Values.environment | quote }}
-            {{- if .Values.forceOwnership }}
-            - --force-ownership
-            {{- end }}
             {{- if .Values.metricsAggregateOnly }}
             - --metrics-aggregate-only
             {{- end }}

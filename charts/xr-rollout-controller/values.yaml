@@ -21,9 +21,6 @@ serviceAccount:
 # Selects spec.promotion.environments[name] (or defaultPolicy) via --environment.
 environment: dev
 
-# Sets --force-ownership when true.
-forceOwnership: false
-
 # Sets --metrics-aggregate-only when true.
 metricsAggregateOnly: false
 

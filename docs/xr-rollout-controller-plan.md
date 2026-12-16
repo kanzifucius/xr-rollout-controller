@@ -484,7 +484,7 @@ Applied with **server-side apply**, field manager `xr-rollout-controller`, patch
 ### Ownership and conflicts
 
 - **Crossplane's composite controller** writes `compositionRevisionRef` itself for `Automatic` XRs (it updates the ref to the latest revision on reconcile — see Crossplane's revision fetcher behaviour). The rollout controller therefore governs **only `Manual` XRs**; there is no write contention with Crossplane by construction. `Automatic` XRs under a governed composition are counted in `status.unmanagedXRs` for visibility and otherwise left alone — the two policies coexist: Automatic XRs jump to new revisions immediately on their own, Manual ones move only when the rollout promotes them.
-- **GitOps engines (Argo CD / Flux):** if the XR manifest in Git pins `compositionRevisionRef`, the sync engine will fight the rollout controller. Documented prerequisite: Git must either omit the ref (Crossplane initialises it at creation) or the engine must be told to ignore it (Argo `ignoreDifferences` on `/spec/crossplane/compositionRevisionRef`; Flux drift exclusion). SSA conflicts (another field manager owning the field) are **not** force-overridden by default; a conflict pauses the rollout with `PatchFailed` naming the conflicting manager, because silently stealing the field would create a permanent tug-of-war. A `--force-ownership` escape hatch flag exists for clusters that have verified their GitOps config.
+- **GitOps engines (Argo CD / Flux):** if the XR manifest in Git pins `compositionRevisionRef`, the sync engine will fight the rollout controller. Documented prerequisite: Git must either omit the ref (Crossplane initialises it at creation) or the engine must be told to ignore it (Argo `ignoreDifferences` on `/spec/crossplane/compositionRevisionRef`; Flux drift exclusion). The controller applies only the revision ref with force, so it takes that field from any other manager. A GitOps engine that pins the ref will fight it, so keep the ignore rule above.
 - **Humans with kubectl** editing refs mid-rollout are detected on the next reconcile (the XR's ref ≠ expected) and simply re-counted; during an active rollout the controller re-asserts the target ref for members of already-promoted sets.
 
 ### Drift scenarios
@@ -590,7 +590,7 @@ Assumption: thousands of XRs per composition, and **many compositions per cluste
 
 ```
 xr-rollout-controller/
-├── cmd/main.go                          # flags: --environment, --force-ownership, QPS/burst
+├── cmd/main.go                          # flags: --environment, QPS/burst
 ├── api/v1alpha1/
 │   ├── compositionrollout_types.go      # types from §2 + CEL validation markers
 │   └── zz_generated.deepcopy.go
