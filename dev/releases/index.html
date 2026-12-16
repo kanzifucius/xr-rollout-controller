@@ -1365,11 +1365,35 @@
 <td><code>release-candidate</code> (pre-release) or <code>stable</code> (full release)</td>
 </tr>
 <tr>
+<td><code>bump</code></td>
+<td><code>patch</code> or <code>minor</code> (used when <code>version</code> is empty)</td>
+</tr>
+<tr>
 <td><code>version</code></td>
-<td>SemVer <strong>without</strong> a leading <code>v</code> (for example <code>0.1.0-rc.10</code> or <code>0.1.0</code>)</td>
+<td>Optional SemVer <strong>without</strong> a leading <code>v</code>. Leave empty to auto-calculate.</td>
 </tr>
 </tbody>
 </table>
+<p>Bump rules when <code>version</code> is empty (from existing git tags):</p>
+<table>
+<thead>
+<tr>
+<th><code>kind</code></th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>stable</code></td>
+<td>Next version from the highest stable tag: <code>patch</code> bumps PATCH, <code>minor</code> bumps MINOR and resets PATCH to 0. With no stable tags, the base is <code>0.0.0</code> (so patch → <code>0.0.1</code>, minor → <code>0.1.0</code>).</td>
+</tr>
+<tr>
+<td><code>release-candidate</code></td>
+<td>If an <strong>open</strong> <code>vX.Y.Z-rc.N</code> line exists (no stable <code>vX.Y.Z</code> yet), emit <code>X.Y.Z-rc.(N+1)</code> (for example <code>v0.1.0-rc.9</code> → <code>0.1.0-rc.10</code>). If none, open <code>next_stable(bump)-rc.1</code>. Only numeric <code>-rc.N</code> tags are auto-bumped; use <code>version</code> for <code>alpha</code> or other forms.</td>
+</tr>
+</tbody>
+</table>
+<p>There is no <code>major</code> bump in the UI; pass an explicit <code>version</code> for a major. An explicit <code>version</code> still wins over <code>bump</code>.</p>
 <p>That run creates the annotated tag on the selected ref, then publishes the image, GitHub Release, and chart. Because <code>GITHUB_TOKEN</code> cannot start a second workflow from that tag push, publish docs next by running the <strong>docs</strong> workflow with the same tag (for example <code>v0.1.0-rc.10</code>), or leave the tag input empty to refresh <code>dev</code>.</p>
 <p>The tag must match <code>vMAJOR.MINOR.PATCH</code>, with an optional pre-release suffix and optional build metadata (<code>v1.2.3-rc.1</code>, <code>v1.2.3-alpha.1</code>, <code>v1.2.3-rc.1+exp.1</code>). Build metadata on its own (<code>v1.2.3+sha</code>) is still a stable release. A hyphen only inside the build metadata does not make a pre-release.</p>
 <p>Image registries reject <code>+</code> in a tag. Publish a pre-release you want to pull without build metadata (<code>v1.2.3-rc.1</code>). When the git tag includes <code>+build</code>, the chart version and the docs version keep that suffix.</p>
