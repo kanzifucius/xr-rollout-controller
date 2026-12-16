@@ -183,6 +183,31 @@ if bash "${root}/hack/release-tag.sh" >/dev/null 2>&1; then
   fail "cli accepted a missing argument"
 fi
 
+if ! resolve_dispatch_release "release-candidate" "1.2.3-rc.9"; then
+  fail "resolve_dispatch_release rejected a valid RC"
+fi
+check "dispatch RC tag" "${RELEASE_TAG}" "v1.2.3-rc.9"
+check "dispatch RC kind" "${RELEASE_KIND}" "prerelease"
+
+if ! resolve_dispatch_release "stable" "1.2.3"; then
+  fail "resolve_dispatch_release rejected a valid stable"
+fi
+check "dispatch stable tag" "${RELEASE_TAG}" "v1.2.3"
+check "dispatch stable kind" "${RELEASE_KIND}" "stable"
+
+if resolve_dispatch_release "release-candidate" "1.2.3" 2>/dev/null; then
+  fail "release-candidate accepted a stable version"
+fi
+if resolve_dispatch_release "stable" "1.2.3-rc.1" 2>/dev/null; then
+  fail "stable accepted a pre-release version"
+fi
+if resolve_dispatch_release "release-candidate" "v1.2.3-rc.1" 2>/dev/null; then
+  fail "dispatch accepted a leading v"
+fi
+if resolve_dispatch_release "beta" "1.2.3-rc.1" 2>/dev/null; then
+  fail "dispatch accepted an unknown kind"
+fi
+
 cd "${root}"
 
 require_text() {
@@ -194,6 +219,7 @@ require_text() {
 
 require_text ".github/workflows/release.yml" "hack/release-tag.sh"
 require_text ".github/workflows/release.yml" "classify_release_tag"
+require_text ".github/workflows/release.yml" "resolve_dispatch_release"
 require_text ".github/workflows/release.yml" "release_image_tag_list"
 require_text ".github/workflows/release.yml" "release_chart_version"
 require_text ".github/workflows/release.yml" "release_github_create_flags"
@@ -202,6 +228,9 @@ require_text ".github/workflows/release.yml" "RELEASE_IMAGE_REPOSITORY"
 require_text ".github/workflows/release.yml" "--generate-notes"
 require_text ".github/workflows/release.yml" "dist/install.yaml"
 require_text ".github/workflows/release.yml" "dist/compositionrollouts.crd.yaml"
+require_text ".github/workflows/release.yml" "workflow_dispatch"
+require_text ".github/workflows/release.yml" "release-candidate"
+require_text ".github/workflows/release.yml" "stable"
 require_text ".github/workflows/docs.yml" "hack/release-tag.sh"
 require_text ".github/workflows/docs.yml" "classify_release_tag"
 require_text ".github/workflows/docs.yml" "release_docs_alias"

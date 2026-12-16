@@ -9,6 +9,10 @@
 #     (--prerelease, --latest=false) with the same notes and assets; Helm
 #     chart version is the tag without v and is not retagged onto a stable
 #     version or latest.
+# workflow_dispatch can cut the same artefacts without a prior local tag
+# push: choose release-candidate or stable and pass the SemVer without v.
+# That path creates the annotated git tag, then publishes. Docs stay in
+# docs.yml (run that workflow with the same tag after a manual release).
 # The same tag's GitHub Release also attaches the xr-rollout CLI binaries.
 # There is no separate CLI tag. Pre-release tags stay prerelease and are
 # not marked Latest. Docs for the same tag are published by docs.yml, not this file.
@@ -20,17 +24,105 @@ on:
       - main
     tags:
       - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      kind:
+        description: Release kind (release-candidate = pre-release, stable = full release)
+        type: choice
+        options:
+          - release-candidate
+          - stable
+        required: true
+        default: release-candidate
+      version:
+        description: Semver without leading v (e.g. 0.1.0-rc.10 or 0.1.0)
+        type: string
+        required: true
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref_type != 'tag' }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'workflow_dispatch' && format('v{0}', inputs.version) || github.ref }}
+  cancel-in-progress: ${{ github.ref_type != 'tag' && github.event_name != 'workflow_dispatch' }}
 
 jobs:
+  resolve:
+    name: Resolve release tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    outputs:
+      release_tag: ${{ steps.meta.outputs.release_tag }}
+      publish_release: ${{ steps.meta.outputs.publish_release }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Resolve tag
+        id: meta
+        env:
+          DISPATCH_KIND: ${{ github.event_name == 'workflow_dispatch' && inputs.kind || '' }}
+          DISPATCH_VERSION: ${{ github.event_name == 'workflow_dispatch' && inputs.version || '' }}
+        run: |
+          set -euo pipefail
+          # shellcheck source=hack/release-tag.sh
+          source hack/release-tag.sh
+
+          publish_release=false
+          release_tag=
+
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" ]]; then
+            resolve_dispatch_release "${DISPATCH_KIND}" "${DISPATCH_VERSION}"
+            release_tag="${RELEASE_TAG}"
+            publish_release=true
+            echo "Manual ${DISPATCH_KIND} release ${release_tag}"
+          elif [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            classify_release_tag "${GITHUB_REF_NAME}"
+            release_tag="${RELEASE_TAG}"
+            publish_release=true
+            echo "Tag push release ${release_tag} (kind ${RELEASE_KIND})"
+          else
+            echo "Branch push; image only (short SHA and rolling tip)"
+          fi
+
+          {
+            echo "release_tag=${release_tag}"
+            echo "publish_release=${publish_release}"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Create annotated tag for manual release
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          if git rev-parse "refs/tags/${RELEASE_TAG}" >/dev/null 2>&1; then
+            existing="$(git rev-list -n 1 "refs/tags/${RELEASE_TAG}")"
+            if [[ "${existing}" != "${GITHUB_SHA}" ]]; then
+              echo "::error::Tag ${RELEASE_TAG} already points at ${existing}, not ${GITHUB_SHA}"
+              exit 1
+            fi
+            echo "Tag ${RELEASE_TAG} already exists on this commit"
+          else
+            git tag -a "${RELEASE_TAG}" -m "${RELEASE_TAG}"
+            echo "Created annotated tag ${RELEASE_TAG} at ${GITHUB_SHA}"
+          fi
+
+          # Push may not re-trigger this workflow (GITHUB_TOKEN), which is
+          # intended: this run already publishes. docs.yml still needs a
+          # separate run with the same tag input after the tag exists.
+          git push origin "refs/tags/${RELEASE_TAG}"
+
   image:
     name: Build and push image
+    needs: resolve
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -38,6 +130,7 @@ jobs:
       packages: write
     outputs:
       image: ${{ steps.meta.outputs.image }}
+      release_tag: ${{ needs.resolve.outputs.release_tag }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -47,13 +140,16 @@ jobs:
 
       - name: Resolve image tags
         id: meta
+        env:
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
+          PUBLISH_RELEASE: ${{ needs.resolve.outputs.publish_release }}
         run: |
           set -euo pipefail
           # shellcheck source=hack/release-tag.sh
           source hack/release-tag.sh
           image="${RELEASE_IMAGE_REPOSITORY}"
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
-            classify_release_tag "${GITHUB_REF_NAME}"
+          if [[ "${PUBLISH_RELEASE}" == "true" ]]; then
+            classify_release_tag "${RELEASE_TAG}"
             # Git tag only. The function refuses to add latest.
             tags="$(release_image_tag_list "${image}")"
             echo "Image tag ${tags} (kind ${RELEASE_KIND})"
@@ -97,8 +193,8 @@ jobs:
 
   release:
     name: Publish GitHub Release and Helm chart
-    needs: image
-    if: github.ref_type == 'tag'
+    needs: [resolve, image]
+    if: needs.resolve.outputs.publish_release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -107,6 +203,9 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ needs.resolve.outputs.release_tag }}
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -119,8 +218,10 @@ jobs:
           version: v3.22.1
 
       - name: Generate release manifests
+        env:
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
         run: |
-          image="${{ needs.image.outputs.image }}:${GITHUB_REF_NAME}"
+          image="${{ needs.image.outputs.image }}:${RELEASE_TAG}"
           make build-installer IMG="${image}"
           cp config/crd/bases/xp.kanzifucius.io_compositionrollouts.yaml dist/compositionrollouts.crd.yaml
           grep -F "${image}" dist/install.yaml
@@ -149,14 +250,15 @@ jobs:
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
         run: |
           set -euo pipefail
           # shellcheck source=hack/release-tag.sh
           source hack/release-tag.sh
-          classify_release_tag "${GITHUB_REF_NAME}"
+          classify_release_tag "${RELEASE_TAG}"
           release_github_create_flags
           release_github_edit_flags
-          echo "GitHub Release ${GITHUB_REF_NAME} kind ${RELEASE_KIND}"
+          echo "GitHub Release ${RELEASE_TAG} kind ${RELEASE_KIND}"
           assets=(
             dist/install.yaml
             dist/compositionrollouts.crd.yaml
@@ -166,46 +268,49 @@ jobs:
             dist/xr-rollout-darwin-arm64
             dist/xr-rollout-windows-amd64.exe
           )
-          if gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber --repo "${GITHUB_REPOSITORY}"
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${assets[@]}" --clobber --repo "${GITHUB_REPOSITORY}"
             if ((${#GITHUB_EDIT_FLAGS[@]} > 0)); then
-              gh release edit "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" "${GITHUB_EDIT_FLAGS[@]}"
+              gh release edit "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" "${GITHUB_EDIT_FLAGS[@]}"
             fi
           else
-            gh release create "${GITHUB_REF_NAME}" "${assets[@]}" \
+            gh release create "${RELEASE_TAG}" "${assets[@]}" \
               --repo "${GITHUB_REPOSITORY}" \
-              --title "${GITHUB_REF_NAME}" \
+              --title "${RELEASE_TAG}" \
               --generate-notes \
               "${GITHUB_CREATE_FLAGS[@]}"
           fi
 
       - name: Lint and package Helm chart
+        env:
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
         run: |
           set -euo pipefail
           # shellcheck source=hack/release-tag.sh
           source hack/release-tag.sh
-          classify_release_tag "${GITHUB_REF_NAME}"
+          classify_release_tag "${RELEASE_TAG}"
           version="$(release_chart_version)"
-          echo "Packaging chart ${version} (kind ${RELEASE_KIND}) appVersion ${GITHUB_REF_NAME}"
+          echo "Packaging chart ${version} (kind ${RELEASE_KIND}) appVersion ${RELEASE_TAG}"
           helm lint charts/xr-rollout-controller
           helm template xr-rollout-controller charts/xr-rollout-controller --include-crds >/dev/null
           helm package charts/xr-rollout-controller \
             --version "${version}" \
-            --app-version "${GITHUB_REF_NAME}" \
+            --app-version "${RELEASE_TAG}" \
             --destination dist
           chart="dist/xr-rollout-controller-${version}.tgz"
           test -s "${chart}"
           helm template xr-rollout-controller "${chart}" --include-crds \
-            | grep -F "ghcr.io/kanzifucius/xr-rollout-controller:${GITHUB_REF_NAME}"
+            | grep -F "ghcr.io/kanzifucius/xr-rollout-controller:${RELEASE_TAG}"
 
       - name: Push Helm chart to GHCR
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.resolve.outputs.release_tag }}
         run: |
           set -euo pipefail
           # shellcheck source=hack/release-tag.sh
           source hack/release-tag.sh
-          classify_release_tag "${GITHUB_REF_NAME}"
+          classify_release_tag "${RELEASE_TAG}"
           version="$(release_chart_version)"
           chart="dist/xr-rollout-controller-${version}.tgz"
           # This version only. Do not copy the OCI tag onto a stable version or latest.
