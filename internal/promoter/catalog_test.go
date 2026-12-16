@@ -32,6 +32,11 @@ import (
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 )
 
+const (
+	testSpoke = "test"
+	prodSpoke = "prod"
+)
+
 type catalogClient struct {
 	client.Client
 	names []string
@@ -55,9 +60,9 @@ func TestRemoteCatalogIsolatesFailuresAndRecovers(t *testing.T) {
 	t.Parallel()
 	percent := int32(100)
 	pipeline := gatePipeline([]rolloutsv1alpha1.PromotionCluster{
-		{Name: "dev"}, {Name: "test"}, {Name: "acc", MinCompletedPercent: &percent}, {Name: "prod", MinCompletedPercent: &percent},
+		{Name: fromCluster}, {Name: testSpoke}, {Name: toCluster, MinCompletedPercent: &percent}, {Name: prodSpoke, MinCompletedPercent: &percent},
 	}, []rolloutsv1alpha1.PromotionTrigger{{
-		Cluster: "test", Action: rolloutsv1alpha1.PromotionTriggerSkip, Revision: testRevision,
+		Cluster: testSpoke, Action: rolloutsv1alpha1.PromotionTriggerSkip, Revision: testRevision,
 	}})
 	listErr := errors.New("list denied")
 	healthy := &catalogClient{names: []string{testRollout}}
@@ -67,16 +72,16 @@ func TestRemoteCatalogIsolatesFailuresAndRecovers(t *testing.T) {
 		pipeline: pipeline,
 		writer:   writer,
 		clFor: func(name string) (client.Client, error) {
-			if name == "test" {
+			if name == testSpoke {
 				return spoke, nil
 			}
 			return healthy, nil
 		},
 		read: func(name, _, _, _ string) (ClusterView, error) {
-			if name == "test" && spoke != healthy {
+			if name == testSpoke && spoke != healthy {
 				t.Fatal("attempted a point read after catalogue failure")
 			}
-			if name == "prod" || name == "test" {
+			if name == testSpoke || (name == prodSpoke && len(writer.triggers) == 0) {
 				return readyTo(false), nil
 			}
 			return completedDestination(), nil
@@ -87,11 +92,11 @@ func TestRemoteCatalogIsolatesFailuresAndRecovers(t *testing.T) {
 	if !errors.Is(err, listErr) || strings.Count(err.Error(), listErr.Error()) != 1 {
 		t.Fatalf("err = %v, want list error once", err)
 	}
-	if len(hops) != 3 || len(run.notes) != 1 || run.notes[0].to != "prod" || len(writer.triggers) != 1 {
+	if len(hops) != 3 || len(run.notes) != 1 || run.notes[0].to != prodSpoke || len(writer.triggers) != 1 {
 		t.Fatalf("hops = %#v, writes = %#v, want only acc to prod", hops, run.notes)
 	}
 	for _, hop := range hops[:2] {
-		if hop.Action != ActionWait || hop.Reason != ReasonReadFailed || !strings.Contains(hop.Message, "test") {
+		if hop.Action != ActionWait || hop.Reason != ReasonReadFailed || !strings.Contains(hop.Message, testSpoke) {
 			t.Fatalf("affected hop = %#v", hop)
 		}
 	}
@@ -105,31 +110,34 @@ func TestRemoteCatalogIsolatesFailuresAndRecovers(t *testing.T) {
 	if err != nil || len(hops) != 3 || hops[0].Reason != ReasonAlreadyWritten || hops[1].Reason != ReasonAlreadyStarted {
 		t.Fatalf("recovered hops = %#v, err = %v", hops, err)
 	}
+	if len(run.notes) != 2 || run.notes[1].to != testSpoke || len(writer.triggers) != 2 {
+		t.Fatalf("writes = %#v, want only dev to test after recovery", run.notes)
+	}
 }
 
 func TestRemoteCatalogClientFailuresAreJoined(t *testing.T) {
 	t.Parallel()
 	first, second := errors.New("first unavailable"), errors.New("second unavailable")
 	pipeline := gatePipeline([]rolloutsv1alpha1.PromotionCluster{
-		{Name: "dev"}, {Name: "test"}, {Name: "acc"}, {Name: "prod"},
+		{Name: fromCluster}, {Name: testSpoke}, {Name: toCluster}, {Name: prodSpoke},
 	}, nil)
 	healthy := &catalogClient{names: []string{testRollout}}
 	run := &pipelineRun{
 		pipeline: pipeline,
 		clFor: func(name string) (client.Client, error) {
 			switch name {
-			case "dev":
+			case fromCluster:
 				return nil, first
-			case "test":
+			case testSpoke:
 				return nil, second
-			case "acc":
+			case toCluster:
 				return nil, multicluster.ErrClusterNotFound
 			default:
 				return healthy, nil
 			}
 		},
 		read: func(name, _, _, _ string) (ClusterView, error) {
-			if name == "acc" {
+			if name == toCluster {
 				return ClusterView{}, nil
 			}
 			return readyTo(false), nil
@@ -140,7 +148,7 @@ func TestRemoteCatalogClientFailuresAreJoined(t *testing.T) {
 		t.Fatalf("joined error = %v", err)
 	}
 	if len(hops) != 3 || hops[0].Reason != ReasonReadFailed || hops[1].Reason != ReasonReadFailed ||
-		hops[2].Reason != ReasonClusterNotEngaged || !strings.Contains(hops[0].Message, "dev") || !strings.Contains(hops[0].Message, "test") {
+		hops[2].Reason != ReasonClusterNotEngaged || !strings.Contains(hops[0].Message, fromCluster) || !strings.Contains(hops[0].Message, testSpoke) {
 		t.Fatalf("hops = %#v", hops)
 	}
 }
@@ -196,10 +204,10 @@ func TestRemoteCatalogFailurePersistsWithoutFreshKeys(t *testing.T) {
 	if err := rolloutsv1alpha1.AddToScheme(scheme); err != nil {
 		t.Fatalf("scheme: %v", err)
 	}
-	pipeline := gatePipeline([]rolloutsv1alpha1.PromotionCluster{{Name: "dev"}, {Name: "test"}}, nil)
+	pipeline := gatePipeline([]rolloutsv1alpha1.PromotionCluster{{Name: fromCluster}, {Name: testSpoke}}, nil)
 	pipeline.Name = "no-catalogue"
 	pipeline.Status.Hops = []rolloutsv1alpha1.PromotionHopStatus{{
-		From: "dev", To: "test", Rollout: testRollout, Composition: testComposition, Action: ActionRecorded, Revision: testRevision,
+		From: fromCluster, To: testSpoke, Rollout: testRollout, Composition: testComposition, Action: ActionRecorded, Revision: testRevision,
 	}}
 	local := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(pipeline).WithObjects(pipeline).Build()
 	r := &PromoterReconciler{Local: local}
@@ -217,7 +225,7 @@ func TestRemoteCatalogFailurePersistsWithoutFreshKeys(t *testing.T) {
 	}
 	for _, cond := range pipeline.Status.Conditions {
 		if cond.Type == rolloutsv1alpha1.PipelineBlocked && cond.Status == metav1.ConditionTrue &&
-			cond.Reason == ReasonReadFailed && strings.Contains(cond.Message, "dev") && strings.Contains(cond.Message, "test") {
+			cond.Reason == ReasonReadFailed && strings.Contains(cond.Message, fromCluster) && strings.Contains(cond.Message, testSpoke) {
 			return
 		}
 	}
