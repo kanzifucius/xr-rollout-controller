@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -108,7 +109,11 @@ func (r *pipelineRun) noteWrite(from, to, composition, revision string) {
 func (r *PromoterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	pipeline := &rolloutsv1alpha1.PromotionPipeline{}
 	if err := r.Local.Get(ctx, req.NamespacedName, pipeline); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if apierrors.IsNotFound(err) {
+			metrics.DeletePipeline(req.Name)
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, err
 	}
 	beforeStatus := pipeline.Status.DeepCopy()
 
@@ -185,17 +190,7 @@ func (r *PromoterReconciler) clientFor(ctx context.Context, clusterName string) 
 }
 
 func (r *PromoterReconciler) recordMetrics(pipeline string, hops []rolloutsv1alpha1.PromotionHopStatus, notes []writeNote) {
-	observed := make([]metrics.PromotionHop, 0, len(hops))
-	for _, hop := range hops {
-		observed = append(observed, metrics.PromotionHop{
-			From:        hop.From,
-			To:          hop.To,
-			Composition: hop.Composition,
-			Action:      hop.Action,
-			Reason:      hop.Reason,
-		})
-	}
-	metrics.SetPromotionHops(pipeline, observed, r.MetricsAggregateOnly)
+	metrics.SetPromotionHops(pipeline, hops, r.MetricsAggregateOnly)
 	for _, note := range notes {
 		metrics.IncPromotionWrite(pipeline, note.from, note.to, note.composition, ActionRecorded, ReasonAlreadyWritten, r.MetricsAggregateOnly)
 	}

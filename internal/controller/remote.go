@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"sync"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
@@ -39,6 +40,7 @@ import (
 	mcsource "sigs.k8s.io/multicluster-runtime/pkg/source"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
+	"github.com/kanzifucius/xr-rollout-controller/internal/metrics"
 	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
 
@@ -85,7 +87,11 @@ func (r *CompositionRolloutReconciler) reconcileHub(ctx context.Context, req ctr
 	}
 	cr := &rolloutsv1alpha1.CompositionRollout{}
 	if err := r.Get(ctx, req.NamespacedName, cr); err != nil {
-		return ctrl.Result{}, client.IgnoreNotFound(err)
+		if apierrors.IsNotFound(err) {
+			metrics.DeleteRollout(req.Name)
+			return ctrl.Result{}, nil
+		}
+		return ctrl.Result{}, err
 	}
 	if cr.Spec.Cluster == "" {
 		return r.writeCredentialPause(ctx, cr, fmt.Sprintf("CompositionRollout %s: spec.cluster is required", cr.Name))
