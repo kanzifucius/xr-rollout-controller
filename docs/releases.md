@@ -17,6 +17,15 @@ git tag -a v1.2.3-rc.1 -m "v1.2.3-rc.1"
 git push origin v1.2.3-rc.1
 ```
 
+You can also cut a release from the Actions UI. Run the **Release** workflow with `workflow_dispatch`:
+
+| Input | Values |
+|-------|--------|
+| `kind` | `release-candidate` (pre-release) or `stable` (full release) |
+| `version` | SemVer **without** a leading `v` (for example `0.1.0-rc.10` or `0.1.0`) |
+
+That run creates the annotated tag on the selected ref, then publishes the image, GitHub Release, and chart. Because `GITHUB_TOKEN` cannot start a second workflow from that tag push, publish docs next by running the **docs** workflow with the same tag (for example `v0.1.0-rc.10`), or leave the tag input empty to refresh `dev`.
+
 The tag must match `vMAJOR.MINOR.PATCH`, with an optional pre-release suffix and optional build metadata (`v1.2.3-rc.1`, `v1.2.3-alpha.1`, `v1.2.3-rc.1+exp.1`). Build metadata on its own (`v1.2.3+sha`) is still a stable release. A hyphen only inside the build metadata does not make a pre-release.
 
 Image registries reject `+` in a tag. Publish a pre-release you want to pull without build metadata (`v1.2.3-rc.1`). When the git tag includes `+build`, the chart version and the docs version keep that suffix.
