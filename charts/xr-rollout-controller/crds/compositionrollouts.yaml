@@ -552,6 +552,16 @@ spec:
                 required:
                 - defaultPolicy
                 type: object
+              settleWindow:
+                default: 30s
+                description: |-
+                  SettleWindow delays the start of an OwnerTree cycle until no governed
+                  composition has published a new CompositionRevision for this long.
+                  Crossplane publishes the revisions of related compositions seconds
+                  apart; starting inside that burst would pin some trees to a stale
+                  revision. Zero disables the wait. Default 30s. Ignored when Ordering
+                  is Flat.
+                type: string
               soak:
                 description: SoakSpec defines canary health soak requirements.
                 properties:

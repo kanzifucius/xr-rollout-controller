@@ -154,7 +154,18 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 			clearIdlePause(st, rolloutsv1alpha1.PauseReasonOverlap)
 			clearIdlePause(st, rolloutsv1alpha1.PauseReasonSuspended)
 		}
-		if after := r.reconcileOwnerTree(ctx, cc, cr, targets, forest); after > 0 && after < minRequeue {
+		persisted := beforeStatus.DeepCopy()
+		persist := func(ctx context.Context) error {
+			// Patch a copy so the live object keeps the coordinator's pointers.
+			snap := cr.DeepCopy()
+			snap.Status.ObservedGeneration = cr.Generation
+			if err := patchStatusIfChanged(ctx, cc.apiClient(), snap, persisted); err != nil {
+				return err
+			}
+			persisted = cr.Status.DeepCopy()
+			return nil
+		}
+		if after := r.reconcileOwnerTree(ctx, cc, cr, targets, forest, persist); after > 0 && after < minRequeue {
 			minRequeue = after
 		}
 	} else {

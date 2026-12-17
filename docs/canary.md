@@ -9,7 +9,7 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
                    Abort → Aborted → Idle (no rollback)
 ```
 
-`autoStart: true` (the default) enters `Canarying` when a newer revision appears. `onNewRevision: Restart` drops an in-flight target and starts again on the newest revision. `Queue` finishes the current rollout first.
+`autoStart: true` (the default) enters `Canarying` when a newer revision appears. `onNewRevision: Restart` drops an in-flight target and starts again on the newest revision. `Queue` finishes the current rollout first. With OwnerTree ordering, a cycle only starts once no governed composition has published a revision for `spec.settleWindow` (default 30s; `0` disables). The controller writes the selection and pinned target revisions to status before it patches any XR; if that write fails, it patches nothing and retries.
 
 ## Managed-set ordering
 
