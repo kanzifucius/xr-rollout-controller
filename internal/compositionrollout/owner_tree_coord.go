@@ -34,10 +34,10 @@ import (
 	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
 
-// reconcileOwnerTreeFleet runs one OwnerTree canary/soak/wave cycle across
+// reconcileOwnerTree runs one OwnerTree canary/soak/wave cycle across
 // every governed composition. Canary Count/Percent and wave batchSize are
 // counted in roots; each selected root patches its full child tree.
-func (r *CompositionRolloutReconciler) reconcileOwnerTreeFleet(
+func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 	ctx context.Context,
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
@@ -46,140 +46,140 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeFleet(
 ) time.Duration {
 	r.refreshCompositionCounts(cr, targets, forest)
 
-	fleet := ensureFleetStatus(cr)
+	ot := ensureOwnerTreeStatus(cr)
 	desired := desiredRevisions(forest)
-	pendingRoots := pendingFleetRoots(forest, desired)
-	r.acknowledgeFleetTriggers(cc, cr, targets, fleet)
+	pendingRoots := pendingOwnerTreeRoots(forest, desired)
+	r.acknowledgeOwnerTreeTriggers(cc, cr, targets, ot)
 
-	if fleet.Phase == "" {
-		fleet.Phase = rolloutsv1alpha1.PhaseIdle
+	if ot.Phase == "" {
+		ot.Phase = rolloutsv1alpha1.PhaseIdle
 	}
 
-	switch fleet.Phase {
+	switch ot.Phase {
 	case rolloutsv1alpha1.PhaseIdle, rolloutsv1alpha1.PhaseCompleted, rolloutsv1alpha1.PhaseAborted:
 		if len(pendingRoots) == 0 {
-			r.mirrorFleetToCompositions(cr, targets, forest, desired, nil, nil)
+			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
 			return periodicRequeue
 		}
-		if !cr.Spec.AutoStartEnabled() && !fleetHasStartTrigger(cr, targets) {
-			r.mirrorFleetToCompositions(cr, targets, forest, desired, nil, nil)
+		if !cr.Spec.AutoStartEnabled() && !ownerTreeHasStartTrigger(cr, targets) {
+			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
 			return periodicRequeue
 		}
-		if err := r.startFleetCanary(ctx, cc, cr, fleet, forest, pendingRoots, desired); err != nil {
-			r.pauseFleet(cc, cr, fleet, rolloutsv1alpha1.PauseReasonCanarySetEmpty, err.Error())
-			r.mirrorFleetToCompositions(cr, targets, forest, desired, nil, nil)
+		if err := r.startOwnerTreeCanary(ctx, cc, cr, ot, forest, pendingRoots, desired); err != nil {
+			r.pauseOwnerTree(cc, cr, ot, rolloutsv1alpha1.PauseReasonCanarySetEmpty, err.Error())
+			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
 			return periodicRequeue
 		}
-		r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
-		_ = r.patchFleetTrees(ctx, cc, cr, forest, desired, fleet.Canary.Selected, rolloutsv1alpha1.DryRunStageCanary, 0)
-		return r.timingFleetRequeue(fleet)
+		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
+		_ = r.patchRootTrees(ctx, cc, cr, forest, desired, ot.Canary.Selected, rolloutsv1alpha1.DryRunStageCanary, 0)
+		return r.timingOwnerTreeRequeue(ot)
 
 	case rolloutsv1alpha1.PhaseCanarying:
-		_ = r.patchFleetTrees(ctx, cc, cr, forest, desired, fleet.Canary.Selected, rolloutsv1alpha1.DryRunStageCanary, 0)
-		allPatched, unhealthy := fleetCanaryProgress(forest, desired, fleet.Canary.Selected, cr.Spec.DryRunEnabled(), cr)
-		fleet.Canary.Healthy = int32(len(fleet.Canary.Selected)) - unhealthy
-		if fleet.Canary.Healthy < 0 {
-			fleet.Canary.Healthy = 0
+		_ = r.patchRootTrees(ctx, cc, cr, forest, desired, ot.Canary.Selected, rolloutsv1alpha1.DryRunStageCanary, 0)
+		allPatched, unhealthy := ownerTreeCanaryProgress(forest, desired, ot.Canary.Selected, cr.Spec.DryRunEnabled(), cr)
+		ot.Canary.Healthy = int32(len(ot.Canary.Selected)) - unhealthy
+		if ot.Canary.Healthy < 0 {
+			ot.Canary.Healthy = 0
 		}
-		fleet.Canary.Unhealthy = unhealthy
+		ot.Canary.Unhealthy = unhealthy
 		if unhealthy > cr.Spec.Soak.MaxUnhealthy {
-			r.pauseFleet(cc, cr, fleet, rolloutsv1alpha1.PauseReasonCanaryUnhealthy,
+			r.pauseOwnerTree(cc, cr, ot, rolloutsv1alpha1.PauseReasonCanaryUnhealthy,
 				fmt.Sprintf("%d unhealthy canary root tree(s)", unhealthy))
-			r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
+			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 			return periodicRequeue
 		}
 		if allPatched {
 			now := metav1.Now()
 			end := metav1.NewTime(now.Add(cr.Spec.Soak.Duration.Duration))
-			fleet.Phase = rolloutsv1alpha1.PhaseSoaking
-			fleet.SoakEndsAt = &end
+			ot.Phase = rolloutsv1alpha1.PhaseSoaking
+			ot.SoakEndsAt = &end
 			if cc.recorder != nil {
-				cc.recorder.Eventf(cr, "Normal", "SoakStarted", "fleet soak until %s (%d canary root trees)", end.Format(time.RFC3339), len(fleet.Canary.Selected))
+				cc.recorder.Eventf(cr, "Normal", "SoakStarted", "ownerTree soak until %s (%d canary root trees)", end.Format(time.RFC3339), len(ot.Canary.Selected))
 			}
 		}
-		r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
-		return r.timingFleetRequeue(fleet)
+		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
+		return r.timingOwnerTreeRequeue(ot)
 
 	case rolloutsv1alpha1.PhaseSoaking:
-		items := fleetRootHealthItems(forest, fleet.Canary.Selected)
+		items := ownerTreeRootHealthItems(forest, ot.Canary.Selected)
 		start := time.Now()
-		if fleet.SoakEndsAt != nil {
-			start = fleet.SoakEndsAt.Time.Add(-cr.Spec.Soak.Duration.Duration)
+		if ot.SoakEndsAt != nil {
+			start = ot.SoakEndsAt.Time.Add(-cr.Spec.Soak.Duration.Duration)
 		}
 		healthy, unhealthy, failed := rollout.EvaluateSoak(items, start, cr.Spec.Soak.MaxUnhealthy)
-		fleet.Canary.Healthy = healthy
-		fleet.Canary.Unhealthy = unhealthy
+		ot.Canary.Healthy = healthy
+		ot.Canary.Unhealthy = unhealthy
 		if failed {
-			r.pauseFleet(cc, cr, fleet, rolloutsv1alpha1.PauseReasonCanaryUnhealthy,
+			r.pauseOwnerTree(cc, cr, ot, rolloutsv1alpha1.PauseReasonCanaryUnhealthy,
 				fmt.Sprintf("%d unhealthy canary root tree(s) during soak", unhealthy))
-			r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
+			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 			return periodicRequeue
 		}
-		if fleet.SoakEndsAt != nil && !time.Now().Before(fleet.SoakEndsAt.Time) {
+		if ot.SoakEndsAt != nil && !time.Now().Before(ot.SoakEndsAt.Time) {
 			policy := cr.Spec.Promotion.PromotionPolicyFor(cc.environment)
 			switch policy {
 			case rolloutsv1alpha1.PromotionManualApproval:
-				fleet.Phase = rolloutsv1alpha1.PhaseAwaitingApproval
+				ot.Phase = rolloutsv1alpha1.PhaseAwaitingApproval
 			case rolloutsv1alpha1.PromotionAutoPromote:
-				r.enterFleetPromoting(cc, cr, fleet, pendingRootsAfterCanary(pendingRoots, fleet))
+				r.enterOwnerTreePromoting(cc, cr, ot, pendingRootsAfterCanary(pendingRoots, ot))
 			default:
 				_ = impossiblePromotion(policy)
-				fleet.Phase = rolloutsv1alpha1.PhaseAwaitingApproval
+				ot.Phase = rolloutsv1alpha1.PhaseAwaitingApproval
 			}
 		}
-		r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
-		return r.timingFleetRequeue(fleet)
+		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
+		return r.timingOwnerTreeRequeue(ot)
 
 	case rolloutsv1alpha1.PhaseAwaitingApproval:
-		if fleetHasApproveTrigger(cr, targets) {
-			r.enterFleetPromoting(cc, cr, fleet, pendingRootsAfterCanary(pendingFleetRoots(forest, desired), fleet))
+		if ownerTreeHasApproveTrigger(cr, targets) {
+			r.enterOwnerTreePromoting(cc, cr, ot, pendingRootsAfterCanary(pendingOwnerTreeRoots(forest, desired), ot))
 		}
-		r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
+		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 		return periodicRequeue
 
 	case rolloutsv1alpha1.PhasePromoting:
-		remaining := pendingRootsAfterCanary(pendingFleetRoots(forest, desired), fleet)
-		if fleet.Wave.WaveEndsAt != nil && time.Now().Before(fleet.Wave.WaveEndsAt.Time) {
-			r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), currentWaveRootSet(fleet, remaining))
-			return r.timingFleetRequeue(fleet)
+		remaining := pendingRootsAfterCanary(pendingOwnerTreeRoots(forest, desired), ot)
+		if ot.Wave.WaveEndsAt != nil && time.Now().Before(ot.Wave.WaveEndsAt.Time) {
+			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), currentWaveRootSet(ot, remaining))
+			return r.timingOwnerTreeRequeue(ot)
 		}
 		if len(remaining) == 0 {
-			r.completeFleet(cc, cr, fleet)
-			r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
+			r.completeOwnerTree(cc, cr, ot)
+			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 			return periodicRequeue
 		}
 		batch := rollout.ComputeBatchSize(len(remaining), cr.Spec.Waves.BatchSize)
 		wave := rollout.SelectNextWave(remaining, batch)
 		waveRefs := candidatesToRefs(wave)
-		_ = r.patchFleetTrees(ctx, cc, cr, forest, desired, waveRefs, rolloutsv1alpha1.DryRunStageWave, fleet.Wave.Current+1)
-		fleet.Wave.Current++
-		if fleet.Wave.Total == 0 {
-			fleet.Wave.Total = r.waveTotal(len(remaining), cr.Spec.Waves.BatchSize)
+		_ = r.patchRootTrees(ctx, cc, cr, forest, desired, waveRefs, rolloutsv1alpha1.DryRunStageWave, ot.Wave.Current+1)
+		ot.Wave.Current++
+		if ot.Wave.Total == 0 {
+			ot.Wave.Total = r.waveTotal(len(remaining), cr.Spec.Waves.BatchSize)
 		}
 		now := metav1.Now()
 		end := metav1.NewTime(now.Add(cr.Spec.Waves.WaveSoak.Duration))
-		fleet.Wave.WaveEndsAt = &end
+		ot.Wave.WaveEndsAt = &end
 		if cc.recorder != nil {
-			cc.recorder.Eventf(cr, "Normal", "WaveStarted", "fleet wave %d (%d root trees)", fleet.Wave.Current, len(wave))
+			cc.recorder.Eventf(cr, "Normal", "WaveStarted", "ownerTree wave %d (%d root trees)", ot.Wave.Current, len(wave))
 		}
-		r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), refSet(waveRefs))
-		return r.timingFleetRequeue(fleet)
+		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), refSet(waveRefs))
+		return r.timingOwnerTreeRequeue(ot)
 
 	case rolloutsv1alpha1.PhasePaused:
-		r.mirrorFleetToCompositions(cr, targets, forest, desired, fleetCanaryRootSet(fleet), nil)
+		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 		return periodicRequeue
 
 	default:
-		_ = impossiblePhase(fleet.Phase)
+		_ = impossiblePhase(ot.Phase)
 		return periodicRequeue
 	}
 }
 
-func (r *CompositionRolloutReconciler) acknowledgeFleetTriggers(
+func (r *CompositionRolloutReconciler) acknowledgeOwnerTreeTriggers(
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
 	targets []rolloutsv1alpha1.CompositionTarget,
-	fleet *rolloutsv1alpha1.FleetRolloutStatus,
+	ot *rolloutsv1alpha1.OwnerTreeStatus,
 ) {
 	for i := range targets {
 		name := targets[i].Name
@@ -193,37 +193,37 @@ func (r *CompositionRolloutReconciler) acknowledgeFleetTriggers(
 		case rolloutsv1alpha1.TriggerStart:
 			// Start is consumed by autoStart / pendingRoots; still ack.
 		case rolloutsv1alpha1.TriggerApprove:
-			if fleet.Phase != rolloutsv1alpha1.PhaseAwaitingApproval {
+			if ot.Phase != rolloutsv1alpha1.PhaseAwaitingApproval {
 				outcome = rollout.TriggerOutcomeStale
 			} else if st.TargetRevision.Name != "" && tr.Revision != "" && tr.Revision != st.TargetRevision.Name {
 				outcome = rollout.TriggerOutcomeStale
 			}
 		case rolloutsv1alpha1.TriggerResume:
-			if fleet.Phase != rolloutsv1alpha1.PhasePaused {
+			if ot.Phase != rolloutsv1alpha1.PhasePaused {
 				outcome = rollout.TriggerOutcomeStale
 			} else {
-				prev := fleet.PhaseBeforePause
+				prev := ot.PhaseBeforePause
 				if prev == "" {
 					prev = rolloutsv1alpha1.PhaseCanarying
 				}
-				fleet.Phase = prev
-				fleet.PauseReason = nil
-				fleet.PhaseBeforePause = ""
+				ot.Phase = prev
+				ot.PauseReason = nil
+				ot.PhaseBeforePause = ""
 			}
 		case rolloutsv1alpha1.TriggerAbort:
 			if tr.Revision != "" && st.TargetRevision.Name != "" && tr.Revision != st.TargetRevision.Name {
 				outcome = rollout.TriggerOutcomeStale
-			} else if fleet.Phase == rolloutsv1alpha1.PhaseIdle || fleet.Phase == rolloutsv1alpha1.PhaseCompleted || fleet.Phase == "" {
+			} else if ot.Phase == rolloutsv1alpha1.PhaseIdle || ot.Phase == rolloutsv1alpha1.PhaseCompleted || ot.Phase == "" {
 				outcome = rollout.TriggerOutcomeStale
 			} else {
-				fleet.Phase = rolloutsv1alpha1.PhaseAborted
-				fleet.Canary = rolloutsv1alpha1.CanaryStatus{}
-				fleet.Wave = rolloutsv1alpha1.WaveStatus{}
-				fleet.SoakEndsAt = nil
+				ot.Phase = rolloutsv1alpha1.PhaseAborted
+				ot.Canary = rolloutsv1alpha1.CanaryStatus{}
+				ot.Wave = rolloutsv1alpha1.WaveStatus{}
+				ot.SoakEndsAt = nil
 				if cc.recorder != nil {
-					cc.recorder.Eventf(cr, "Normal", "RolloutAborted", "fleet OwnerTree rollout aborted")
+					cc.recorder.Eventf(cr, "Normal", "RolloutAborted", "OwnerTree rollout aborted")
 				}
-				fleet.Phase = rolloutsv1alpha1.PhaseIdle
+				ot.Phase = rolloutsv1alpha1.PhaseIdle
 			}
 		default:
 			outcome = rollout.TriggerOutcomeStale
@@ -239,11 +239,11 @@ func (r *CompositionRolloutReconciler) acknowledgeFleetTriggers(
 	}
 }
 
-func ensureFleetStatus(cr *rolloutsv1alpha1.CompositionRollout) *rolloutsv1alpha1.FleetRolloutStatus {
-	if cr.Status.Fleet == nil {
-		cr.Status.Fleet = &rolloutsv1alpha1.FleetRolloutStatus{Phase: rolloutsv1alpha1.PhaseIdle}
+func ensureOwnerTreeStatus(cr *rolloutsv1alpha1.CompositionRollout) *rolloutsv1alpha1.OwnerTreeStatus {
+	if cr.Status.OwnerTree == nil {
+		cr.Status.OwnerTree = &rolloutsv1alpha1.OwnerTreeStatus{Phase: rolloutsv1alpha1.PhaseIdle}
 	}
-	return cr.Status.Fleet
+	return cr.Status.OwnerTree
 }
 
 func desiredRevisions(forest rolloutForest) map[string]string {
@@ -256,7 +256,7 @@ func desiredRevisions(forest rolloutForest) map[string]string {
 	return out
 }
 
-func pendingFleetRoots(forest rolloutForest, desired map[string]string) []rollout.Candidate {
+func pendingOwnerTreeRoots(forest rolloutForest, desired map[string]string) []rollout.Candidate {
 	var pending []rollout.Candidate
 	for _, root := range forest.forest.Roots() {
 		if treeNeedsUpdate(forest, root, desired) {
@@ -285,11 +285,11 @@ func treeNeedsUpdate(forest rolloutForest, root rollout.Candidate, desired map[s
 	return false
 }
 
-func (r *CompositionRolloutReconciler) startFleetCanary(
+func (r *CompositionRolloutReconciler) startOwnerTreeCanary(
 	ctx context.Context,
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	fleet *rolloutsv1alpha1.FleetRolloutStatus,
+	ot *rolloutsv1alpha1.OwnerTreeStatus,
 	forest rolloutForest,
 	pendingRoots []rollout.Candidate,
 	desired map[string]string,
@@ -320,14 +320,14 @@ func (r *CompositionRolloutReconciler) startFleetCanary(
 	}
 
 	now := metav1.Now()
-	fleet.Phase = rolloutsv1alpha1.PhaseCanarying
-	fleet.PauseReason = nil
-	fleet.PhaseBeforePause = ""
-	fleet.StartedAt = &now
-	fleet.CompletedAt = nil
-	fleet.SoakEndsAt = nil
-	fleet.Wave = rolloutsv1alpha1.WaveStatus{}
-	fleet.Canary = rolloutsv1alpha1.CanaryStatus{Selected: candidatesToRefs(selected)}
+	ot.Phase = rolloutsv1alpha1.PhaseCanarying
+	ot.PauseReason = nil
+	ot.PhaseBeforePause = ""
+	ot.StartedAt = &now
+	ot.CompletedAt = nil
+	ot.SoakEndsAt = nil
+	ot.Wave = rolloutsv1alpha1.WaveStatus{}
+	ot.Canary = rolloutsv1alpha1.CanaryStatus{Selected: candidatesToRefs(selected)}
 
 	// Pin patch targets to the latest revision for every composition in the forest.
 	for comp, latest := range forest.latestByComposition {
@@ -338,12 +338,12 @@ func (r *CompositionRolloutReconciler) startFleetCanary(
 	}
 
 	if cc.recorder != nil {
-		cc.recorder.Eventf(cr, "Normal", "CanarySelected", "fleet selected %d canary root trees", len(selected))
+		cc.recorder.Eventf(cr, "Normal", "CanarySelected", "ownerTree selected %d canary root trees", len(selected))
 	}
-	log.FromContext(ctx).Info("fleet canary selected",
+	log.FromContext(ctx).Info("ownerTree canary selected",
 		"roots", len(selected),
 		"pendingRoots", len(pendingRoots),
-		"selected", refsLog(fleet.Canary.Selected),
+		"selected", refsLog(ot.Canary.Selected),
 	)
 	return nil
 }
@@ -356,8 +356,8 @@ func candidatesToRefs(cs []rollout.Candidate) []rolloutsv1alpha1.XRRef {
 	return out
 }
 
-func fleetCanaryRootSet(fleet *rolloutsv1alpha1.FleetRolloutStatus) map[string]struct{} {
-	return refSet(fleet.Canary.Selected)
+func ownerTreeCanaryRootSet(ot *rolloutsv1alpha1.OwnerTreeStatus) map[string]struct{} {
+	return refSet(ot.Canary.Selected)
 }
 
 func refSet(refs []rolloutsv1alpha1.XRRef) map[string]struct{} {
@@ -368,8 +368,8 @@ func refSet(refs []rolloutsv1alpha1.XRRef) map[string]struct{} {
 	return out
 }
 
-func pendingRootsAfterCanary(pending []rollout.Candidate, fleet *rolloutsv1alpha1.FleetRolloutStatus) []rollout.Candidate {
-	canary := fleetCanaryRootSet(fleet)
+func pendingRootsAfterCanary(pending []rollout.Candidate, ot *rolloutsv1alpha1.OwnerTreeStatus) []rollout.Candidate {
+	canary := ownerTreeCanaryRootSet(ot)
 	out := make([]rollout.Candidate, 0, len(pending))
 	for _, c := range pending {
 		if _, ok := canary[rolloutsv1alpha1.XRKey(c.Namespace, c.Name)]; ok {
@@ -380,68 +380,68 @@ func pendingRootsAfterCanary(pending []rollout.Candidate, fleet *rolloutsv1alpha
 	return out
 }
 
-func currentWaveRootSet(fleet *rolloutsv1alpha1.FleetRolloutStatus, remaining []rollout.Candidate) map[string]struct{} {
+func currentWaveRootSet(ot *rolloutsv1alpha1.OwnerTreeStatus, remaining []rollout.Candidate) map[string]struct{} {
 	// Approximate: during wave soak, treat the first batch-sized roots as current.
 	// Exact membership is not persisted; health is evaluated on remaining updated trees.
-	_ = fleet
+	_ = ot
 	_ = remaining
 	return nil
 }
 
-func (r *CompositionRolloutReconciler) enterFleetPromoting(
+func (r *CompositionRolloutReconciler) enterOwnerTreePromoting(
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	fleet *rolloutsv1alpha1.FleetRolloutStatus,
+	ot *rolloutsv1alpha1.OwnerTreeStatus,
 	remaining []rollout.Candidate,
 ) {
-	fleet.Phase = rolloutsv1alpha1.PhasePromoting
-	fleet.Wave = rolloutsv1alpha1.WaveStatus{
+	ot.Phase = rolloutsv1alpha1.PhasePromoting
+	ot.Wave = rolloutsv1alpha1.WaveStatus{
 		Current: 0,
 		Total:   r.waveTotal(len(remaining), cr.Spec.Waves.BatchSize),
 	}
 	if cc.recorder != nil {
-		cc.recorder.Eventf(cr, "Normal", "Approved", "fleet entering promotion (%d root trees remaining)", len(remaining))
+		cc.recorder.Eventf(cr, "Normal", "Approved", "ownerTree entering promotion (%d root trees remaining)", len(remaining))
 	}
 }
 
-func (r *CompositionRolloutReconciler) completeFleet(
+func (r *CompositionRolloutReconciler) completeOwnerTree(
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	fleet *rolloutsv1alpha1.FleetRolloutStatus,
+	ot *rolloutsv1alpha1.OwnerTreeStatus,
 ) {
 	now := metav1.Now()
-	fleet.Phase = rolloutsv1alpha1.PhaseCompleted
-	fleet.CompletedAt = &now
-	fleet.Wave.Total = fleet.Wave.Current
+	ot.Phase = rolloutsv1alpha1.PhaseCompleted
+	ot.CompletedAt = &now
+	ot.Wave.Total = ot.Wave.Current
 	if cc.recorder != nil {
-		cc.recorder.Eventf(cr, "Normal", "RolloutCompleted", "fleet OwnerTree rollout completed")
+		cc.recorder.Eventf(cr, "Normal", "RolloutCompleted", "OwnerTree rollout completed")
 	}
 	// Next reconcile moves Idle once pendingRoots is empty.
-	fleet.Phase = rolloutsv1alpha1.PhaseIdle
-	fleet.Canary = rolloutsv1alpha1.CanaryStatus{}
-	fleet.Wave = rolloutsv1alpha1.WaveStatus{}
-	fleet.SoakEndsAt = nil
+	ot.Phase = rolloutsv1alpha1.PhaseIdle
+	ot.Canary = rolloutsv1alpha1.CanaryStatus{}
+	ot.Wave = rolloutsv1alpha1.WaveStatus{}
+	ot.SoakEndsAt = nil
 	_ = cr
 }
 
-func (r *CompositionRolloutReconciler) pauseFleet(
+func (r *CompositionRolloutReconciler) pauseOwnerTree(
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
-	fleet *rolloutsv1alpha1.FleetRolloutStatus,
+	ot *rolloutsv1alpha1.OwnerTreeStatus,
 	reason, message string,
 ) {
-	if fleet.Phase != rolloutsv1alpha1.PhasePaused {
-		fleet.PhaseBeforePause = fleet.Phase
+	if ot.Phase != rolloutsv1alpha1.PhasePaused {
+		ot.PhaseBeforePause = ot.Phase
 	}
-	fleet.Phase = rolloutsv1alpha1.PhasePaused
-	fleet.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: message}
-	metrics.IncPause(cc.cluster, cr.Name, "_fleet", reason, r.MetricsAggregateOnly)
+	ot.Phase = rolloutsv1alpha1.PhasePaused
+	ot.PauseReason = &rolloutsv1alpha1.PauseReason{Reason: reason, Message: message}
+	metrics.IncPause(cc.cluster, cr.Name, "_ownerTree", reason, r.MetricsAggregateOnly)
 	if cc.recorder != nil {
-		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "fleet paused: %s", message)
+		cc.recorder.Eventf(cr, "Warning", "RolloutPaused", "ownerTree paused: %s", message)
 	}
 }
 
-func (r *CompositionRolloutReconciler) patchFleetTrees(
+func (r *CompositionRolloutReconciler) patchRootTrees(
 	ctx context.Context,
 	cc clusterClients,
 	cr *rolloutsv1alpha1.CompositionRollout,
@@ -528,13 +528,13 @@ func (r *CompositionRolloutReconciler) patchFleetTrees(
 	}
 	wg.Wait()
 	if firstErr != nil {
-		r.pauseFleet(cc, cr, ensureFleetStatus(cr), pauseReasonForPatch(firstErr),
+		r.pauseOwnerTree(cc, cr, ensureOwnerTreeStatus(cr), pauseReasonForPatch(firstErr),
 			fmt.Sprintf("%s (%d XR(s): %s)", firstErr.Error(), len(failed), strings.Join(failed, ",")))
 	}
 	return nil
 }
 
-func fleetCanaryProgress(
+func ownerTreeCanaryProgress(
 	forest rolloutForest,
 	desired map[string]string,
 	roots []rolloutsv1alpha1.XRRef,
@@ -587,7 +587,7 @@ func fleetCanaryProgress(
 	return patched == len(roots), unhealthy
 }
 
-func fleetRootHealthItems(forest rolloutForest, roots []rolloutsv1alpha1.XRRef) []rollout.HealthItem {
+func ownerTreeRootHealthItems(forest rolloutForest, roots []rolloutsv1alpha1.XRRef) []rollout.HealthItem {
 	items := make([]rollout.HealthItem, 0, len(roots))
 	for _, rootRef := range roots {
 		node, ok := forest.forest.FindByRef(rootRef.Namespace, rootRef.Name)
@@ -625,7 +625,7 @@ func (r *CompositionRolloutReconciler) refreshCompositionCounts(
 		st.TotalXRs = int32(len(managed)) + forest.unmanagedByComposition[name]
 		st.UnmanagedXRs = forest.unmanagedByComposition[name]
 		want := forest.latestByComposition[name].name
-		if fleet := cr.Status.Fleet; fleet != nil && phaseTracksTargetRevision(fleet.Phase) {
+		if ot := cr.Status.OwnerTree; ot != nil && phaseTracksTargetRevision(ot.Phase) {
 			if rev := forest.revisionByComposition[name]; rev != "" {
 				want = rev
 			}
@@ -645,7 +645,7 @@ func (r *CompositionRolloutReconciler) refreshCompositionCounts(
 	}
 }
 
-func (r *CompositionRolloutReconciler) mirrorFleetToCompositions(
+func (r *CompositionRolloutReconciler) mirrorOwnerTreeToCompositions(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	targets []rolloutsv1alpha1.CompositionTarget,
 	forest rolloutForest,
@@ -653,8 +653,8 @@ func (r *CompositionRolloutReconciler) mirrorFleetToCompositions(
 	canaryRoots map[string]struct{},
 	waveRoots map[string]struct{},
 ) {
-	fleet := cr.Status.Fleet
-	if fleet == nil {
+	ot := cr.Status.OwnerTree
+	if ot == nil {
 		return
 	}
 	for i := range targets {
@@ -664,18 +664,18 @@ func (r *CompositionRolloutReconciler) mirrorFleetToCompositions(
 		managed := forest.managedByComposition[name]
 		roots := forest.forest.RootsForComposition(name)
 
-		if latest.name != "" && (fleet.Phase == rolloutsv1alpha1.PhaseCanarying ||
-			fleet.Phase == rolloutsv1alpha1.PhaseSoaking ||
-			fleet.Phase == rolloutsv1alpha1.PhaseAwaitingApproval ||
-			fleet.Phase == rolloutsv1alpha1.PhasePromoting ||
-			fleet.Phase == rolloutsv1alpha1.PhasePaused) {
+		if latest.name != "" && (ot.Phase == rolloutsv1alpha1.PhaseCanarying ||
+			ot.Phase == rolloutsv1alpha1.PhaseSoaking ||
+			ot.Phase == rolloutsv1alpha1.PhaseAwaitingApproval ||
+			ot.Phase == rolloutsv1alpha1.PhasePromoting ||
+			ot.Phase == rolloutsv1alpha1.PhasePaused) {
 			st.TargetRevision = rolloutsv1alpha1.RevisionInfo{Name: latest.name, Revision: latest.revision}
-			if st.StartedAt == nil && fleet.StartedAt != nil {
-				st.StartedAt = fleet.StartedAt
+			if st.StartedAt == nil && ot.StartedAt != nil {
+				st.StartedAt = ot.StartedAt
 			}
 		}
 
-		// Composition-local canary selected = fleet canary roots of this composition.
+		// Composition-local canary selected = OwnerTree canary roots of this composition.
 		var selected []rolloutsv1alpha1.XRRef
 		for _, root := range roots {
 			key := rolloutsv1alpha1.XRKey(root.Namespace, root.Name)
@@ -684,43 +684,43 @@ func (r *CompositionRolloutReconciler) mirrorFleetToCompositions(
 			}
 		}
 		st.Canary.Selected = selected
-		st.SoakEndsAt = fleet.SoakEndsAt
-		st.Wave = fleet.Wave
+		st.SoakEndsAt = ot.SoakEndsAt
+		st.Wave = ot.Wave
 
 		switch {
 		case len(managed) == 0:
-			st.Phase = fleet.Phase
-			if fleet.Phase == rolloutsv1alpha1.PhaseCanarying || fleet.Phase == rolloutsv1alpha1.PhaseSoaking {
+			st.Phase = ot.Phase
+			if ot.Phase == rolloutsv1alpha1.PhaseCanarying || ot.Phase == rolloutsv1alpha1.PhaseSoaking {
 				// Empty composition: do not pretend to canary; stay Idle unless paused.
-				if fleet.Phase != rolloutsv1alpha1.PhasePaused {
+				if ot.Phase != rolloutsv1alpha1.PhasePaused {
 					st.Phase = rolloutsv1alpha1.PhaseIdle
 					st.Canary = rolloutsv1alpha1.CanaryStatus{}
 					st.SoakEndsAt = nil
 				}
 			}
 		case len(roots) == 0:
-			// Dependent-only: follow fleet progress without an independent canary set.
-			st.Phase = fleet.Phase
-			if fleet.Phase == rolloutsv1alpha1.PhaseSoaking || fleet.Phase == rolloutsv1alpha1.PhaseAwaitingApproval {
+			// Dependent-only: follow OwnerTree progress without an independent canary set.
+			st.Phase = ot.Phase
+			if ot.Phase == rolloutsv1alpha1.PhaseSoaking || ot.Phase == rolloutsv1alpha1.PhaseAwaitingApproval {
 				// Parent tree soak covers dependents; show Canarying/Promoting-aligned phase
 				// without a local soak timer of their own.
-				st.Phase = fleet.Phase
+				st.Phase = ot.Phase
 			}
 			st.Canary = rolloutsv1alpha1.CanaryStatus{}
-			if fleet.Phase == rolloutsv1alpha1.PhaseSoaking {
+			if ot.Phase == rolloutsv1alpha1.PhaseSoaking {
 				st.SoakEndsAt = nil // no independent soak
 			}
 		default:
-			st.Phase = fleet.Phase
-			if fleet.PauseReason != nil {
-				st.PauseReason = fleet.PauseReason
-				st.PhaseBeforePause = fleet.PhaseBeforePause
-			} else if fleet.Phase != rolloutsv1alpha1.PhasePaused {
+			st.Phase = ot.Phase
+			if ot.PauseReason != nil {
+				st.PauseReason = ot.PauseReason
+				st.PhaseBeforePause = ot.PhaseBeforePause
+			} else if ot.Phase != rolloutsv1alpha1.PhasePaused {
 				st.PauseReason = nil
 			}
 		}
 
-		if fleet.Phase == rolloutsv1alpha1.PhaseIdle && len(managed) > 0 {
+		if ot.Phase == rolloutsv1alpha1.PhaseIdle && len(managed) > 0 {
 			allUpdated := true
 			want := desired[name]
 			for j := range managed {
@@ -731,7 +731,7 @@ func (r *CompositionRolloutReconciler) mirrorFleetToCompositions(
 			}
 			if allUpdated && want != "" {
 				st.Phase = rolloutsv1alpha1.PhaseIdle
-				st.CompletedAt = fleet.CompletedAt
+				st.CompletedAt = ot.CompletedAt
 			}
 		}
 
@@ -739,16 +739,16 @@ func (r *CompositionRolloutReconciler) mirrorFleetToCompositions(
 	}
 }
 
-func (r *CompositionRolloutReconciler) timingFleetRequeue(fleet *rolloutsv1alpha1.FleetRolloutStatus) time.Duration {
+func (r *CompositionRolloutReconciler) timingOwnerTreeRequeue(ot *rolloutsv1alpha1.OwnerTreeStatus) time.Duration {
 	now := time.Now()
-	switch fleet.Phase {
+	switch ot.Phase {
 	case rolloutsv1alpha1.PhaseSoaking:
-		if fleet.SoakEndsAt != nil && fleet.SoakEndsAt.After(now) {
-			return time.Until(fleet.SoakEndsAt.Time)
+		if ot.SoakEndsAt != nil && ot.SoakEndsAt.After(now) {
+			return time.Until(ot.SoakEndsAt.Time)
 		}
 	case rolloutsv1alpha1.PhasePromoting:
-		if fleet.Wave.WaveEndsAt != nil && fleet.Wave.WaveEndsAt.After(now) {
-			return time.Until(fleet.Wave.WaveEndsAt.Time)
+		if ot.Wave.WaveEndsAt != nil && ot.Wave.WaveEndsAt.After(now) {
+			return time.Until(ot.Wave.WaveEndsAt.Time)
 		}
 	case rolloutsv1alpha1.PhaseIdle,
 		rolloutsv1alpha1.PhaseCanarying,
@@ -757,12 +757,12 @@ func (r *CompositionRolloutReconciler) timingFleetRequeue(fleet *rolloutsv1alpha
 		rolloutsv1alpha1.PhaseCompleted,
 		rolloutsv1alpha1.PhaseAborted:
 	default:
-		_ = impossiblePhase(fleet.Phase)
+		_ = impossiblePhase(ot.Phase)
 	}
 	return periodicRequeue
 }
 
-func fleetHasStartTrigger(cr *rolloutsv1alpha1.CompositionRollout, targets []rolloutsv1alpha1.CompositionTarget) bool {
+func ownerTreeHasStartTrigger(cr *rolloutsv1alpha1.CompositionRollout, targets []rolloutsv1alpha1.CompositionTarget) bool {
 	for i := range targets {
 		st := findCompositionState(&cr.Status, targets[i].Name)
 		tr := rollout.FindPendingTrigger(cr.Spec.Triggers, st.AcknowledgedTriggers, targets[i].Name)
@@ -773,7 +773,7 @@ func fleetHasStartTrigger(cr *rolloutsv1alpha1.CompositionRollout, targets []rol
 	return false
 }
 
-func fleetHasApproveTrigger(cr *rolloutsv1alpha1.CompositionRollout, targets []rolloutsv1alpha1.CompositionTarget) bool {
+func ownerTreeHasApproveTrigger(cr *rolloutsv1alpha1.CompositionRollout, targets []rolloutsv1alpha1.CompositionTarget) bool {
 	for i := range targets {
 		st := findCompositionState(&cr.Status, targets[i].Name)
 		tr := rollout.FindPendingTrigger(cr.Spec.Triggers, st.AcknowledgedTriggers, targets[i].Name)

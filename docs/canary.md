@@ -17,7 +17,7 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 | Ordering | Unit of work |
 |----------|--------------|
-| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout` fleet. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots across the whole object** (not per composition in parallel). Selecting a root patches that XR and its fleet dependents (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.fleet` and mirrored onto `status.rollouts[]`. OwnerRefs outside this fleet are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
+| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout` fleet. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots across the whole object** (not per composition in parallel). Selecting a root patches that XR and its fleet dependents (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` and mirrored onto `status.rollouts[]`. OwnerRefs outside this fleet are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
 | `Flat` | Individual XRs; each composition keeps its own independent canary, soak, and waves (legacy behaviour). |
 
 ## Canary selection
@@ -32,7 +32,7 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 `Count` and `Percent` order candidates by a hash of the XR UID, with namespace and name as the tie-break, so the same XRs are chosen across restarts. `preferredNamespaces` draws from those namespaces first, in list order, and is ignored for `LabelSelector`. Those two strategies do not read `canary.labelSelector`.
 
-Under `Flat`, the chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. Under `OwnerTree`, frozen roots are stored in `status.fleet.canary.selected` (and mirrored onto compositions that own those roots). A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside `xrSelector`) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with `CanarySetEmpty`.
+Under `Flat`, the chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. Under `OwnerTree`, frozen roots are stored in `status.ownerTree.canary.selected` (and mirrored onto compositions that own those roots). A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside `xrSelector`) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with `CanarySetEmpty`.
 
 ## LabelSelector strategy
 

@@ -698,100 +698,6 @@ spec:
                   type: string
                 type: array
                 x-kubernetes-list-type: set
-              fleet:
-                description: |-
-                  Fleet coordinates OwnerTree canary, soak, and waves across every
-                  governed composition. Empty when ordering is Flat.
-                properties:
-                  canary:
-                    description: Canary membership is frozen roots for this fleet
-                      cycle.
-                    properties:
-                      healthy:
-                        format: int32
-                        type: integer
-                      selected:
-                        description: Selected lists the frozen canary members.
-                        items:
-                          description: XRRef identifies an XR by namespace/name (namespace
-                            empty for cluster-scoped).
-                          properties:
-                            name:
-                              type: string
-                            namespace:
-                              type: string
-                          required:
-                          - name
-                          type: object
-                        type: array
-                      unhealthy:
-                        format: int32
-                        type: integer
-                    required:
-                    - healthy
-                    - unhealthy
-                    type: object
-                  completedAt:
-                    format: date-time
-                    type: string
-                  pauseReason:
-                    description: PauseReason is set when Phase=Paused.
-                    properties:
-                      message:
-                        type: string
-                      reason:
-                        type: string
-                    required:
-                    - message
-                    - reason
-                    type: object
-                  phase:
-                    description: Phase of the fleet-wide OwnerTree rollout.
-                    enum:
-                    - Idle
-                    - Canarying
-                    - Soaking
-                    - AwaitingApproval
-                    - Promoting
-                    - Paused
-                    - Completed
-                    - Aborted
-                    type: string
-                  phaseBeforePause:
-                    description: PhaseBeforePause records where Resume should return.
-                    enum:
-                    - Idle
-                    - Canarying
-                    - Soaking
-                    - AwaitingApproval
-                    - Promoting
-                    - Paused
-                    - Completed
-                    - Aborted
-                    type: string
-                  soakEndsAt:
-                    format: date-time
-                    type: string
-                  startedAt:
-                    format: date-time
-                    type: string
-                  wave:
-                    description: Wave progress during Promoting.
-                    properties:
-                      current:
-                        format: int32
-                        type: integer
-                      total:
-                        format: int32
-                        type: integer
-                      waveEndsAt:
-                        format: date-time
-                        type: string
-                    required:
-                    - current
-                    - total
-                    type: object
-                type: object
               governedCompositions:
                 description: |-
                   GovernedCompositions is the expanded set of Composition names this
@@ -855,6 +761,100 @@ spec:
                 description: ObservedGeneration of the spec last acted upon.
                 format: int64
                 type: integer
+              ownerTree:
+                description: |-
+                  OwnerTree coordinates canary, soak, and waves across every
+                  governed composition. Empty when ordering is Flat.
+                properties:
+                  canary:
+                    description: Canary membership is frozen roots for this OwnerTree
+                      cycle.
+                    properties:
+                      healthy:
+                        format: int32
+                        type: integer
+                      selected:
+                        description: Selected lists the frozen canary members.
+                        items:
+                          description: XRRef identifies an XR by namespace/name (namespace
+                            empty for cluster-scoped).
+                          properties:
+                            name:
+                              type: string
+                            namespace:
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
+                      unhealthy:
+                        format: int32
+                        type: integer
+                    required:
+                    - healthy
+                    - unhealthy
+                    type: object
+                  completedAt:
+                    format: date-time
+                    type: string
+                  pauseReason:
+                    description: PauseReason is set when Phase=Paused.
+                    properties:
+                      message:
+                        type: string
+                      reason:
+                        type: string
+                    required:
+                    - message
+                    - reason
+                    type: object
+                  phase:
+                    description: Phase of the object-wide OwnerTree rollout.
+                    enum:
+                    - Idle
+                    - Canarying
+                    - Soaking
+                    - AwaitingApproval
+                    - Promoting
+                    - Paused
+                    - Completed
+                    - Aborted
+                    type: string
+                  phaseBeforePause:
+                    description: PhaseBeforePause records where Resume should return.
+                    enum:
+                    - Idle
+                    - Canarying
+                    - Soaking
+                    - AwaitingApproval
+                    - Promoting
+                    - Paused
+                    - Completed
+                    - Aborted
+                    type: string
+                  soakEndsAt:
+                    format: date-time
+                    type: string
+                  startedAt:
+                    format: date-time
+                    type: string
+                  wave:
+                    description: Wave progress during Promoting.
+                    properties:
+                      current:
+                        format: int32
+                        type: integer
+                      total:
+                        format: int32
+                        type: integer
+                      waveEndsAt:
+                        format: date-time
+                        type: string
+                    required:
+                    - current
+                    - total
+                    type: object
+                type: object
               retiredTriggers:
                 additionalProperties:
                   items:

@@ -30,7 +30,7 @@ import (
 	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
 
-func TestPendingFleetRootsIncludesParentTrees(t *testing.T) {
+func TestPendingOwnerTreeRootsIncludesParentTrees(t *testing.T) {
 	t.Parallel()
 
 	root := treeManualXR("root", "uid-root", nil)
@@ -58,13 +58,13 @@ func TestPendingFleetRootsIncludesParentTrees(t *testing.T) {
 	})
 
 	desired := map[string]string{"comp-a": "rev-new", "comp-b": "rev-new-b"}
-	pending := pendingFleetRoots(rf, desired)
+	pending := pendingOwnerTreeRoots(rf, desired)
 	if len(pending) != 1 || pending[0].Name != "root" {
 		t.Fatalf("pending=%v want only root", pending)
 	}
 }
 
-func TestStartFleetCanarySelectsPercentOfRoots(t *testing.T) {
+func TestStartOwnerTreeCanarySelectsPercentOfRoots(t *testing.T) {
 	t.Parallel()
 
 	names := []string{"a", "b", "c", "d", "e"}
@@ -96,7 +96,7 @@ func TestStartFleetCanarySelectsPercentOfRoots(t *testing.T) {
 	rf.forest = rollout.BuildForest(nodes)
 	rf.managedByComposition["comp-a"] = rf.stored
 
-	pending := pendingFleetRoots(rf, map[string]string{"comp-a": "rev-2"})
+	pending := pendingOwnerTreeRoots(rf, map[string]string{"comp-a": "rev-2"})
 	if len(pending) != 5 {
 		t.Fatalf("pending=%d want 5", len(pending))
 	}
@@ -111,18 +111,18 @@ func TestStartFleetCanarySelectsPercentOfRoots(t *testing.T) {
 			},
 		},
 	}
-	fleet := &rolloutsv1alpha1.FleetRolloutStatus{Phase: rolloutsv1alpha1.PhaseIdle}
+	ot := &rolloutsv1alpha1.OwnerTreeStatus{Phase: rolloutsv1alpha1.PhaseIdle}
 	r := &CompositionRolloutReconciler{}
 	cc := clusterClients{recorder: record.NewFakeRecorder(4), cluster: "local", environment: "dev"}
 	desired := map[string]string{"comp-a": "rev-2"}
-	if err := r.startFleetCanary(context.Background(), cc, cr, fleet, rf, pending, desired); err != nil {
-		t.Fatalf("startFleetCanary: %v", err)
+	if err := r.startOwnerTreeCanary(context.Background(), cc, cr, ot, rf, pending, desired); err != nil {
+		t.Fatalf("startOwnerTreeCanary: %v", err)
 	}
-	if fleet.Phase != rolloutsv1alpha1.PhaseCanarying {
-		t.Fatalf("phase=%s", fleet.Phase)
+	if ot.Phase != rolloutsv1alpha1.PhaseCanarying {
+		t.Fatalf("phase=%s", ot.Phase)
 	}
 	// ceil(5*20%) = 1 root tree
-	if len(fleet.Canary.Selected) != 1 {
-		t.Fatalf("selected=%d want 1", len(fleet.Canary.Selected))
+	if len(ot.Canary.Selected) != 1 {
+		t.Fatalf("selected=%d want 1", len(ot.Canary.Selected))
 	}
 }

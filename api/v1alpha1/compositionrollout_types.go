@@ -500,20 +500,20 @@ type CompositionRolloutStatus struct {
 	// +optional
 	NotificationMisses []NotificationMiss `json:"notificationMisses,omitempty"`
 
-	// Fleet coordinates OwnerTree canary, soak, and waves across every
+	// OwnerTree coordinates canary, soak, and waves across every
 	// governed composition. Empty when ordering is Flat.
 	// +optional
-	Fleet *FleetRolloutStatus `json:"fleet,omitempty"`
+	OwnerTree *OwnerTreeStatus `json:"ownerTree,omitempty"`
 }
 
-// FleetRolloutStatus is the OwnerTree coordinator for one CompositionRollout.
+// OwnerTreeStatus is the OwnerTree coordinator for one CompositionRollout.
 // Canary.Selected lists frozen roots; each root upgrades with its child tree.
-type FleetRolloutStatus struct {
-	// Phase of the fleet-wide OwnerTree rollout.
+type OwnerTreeStatus struct {
+	// Phase of the object-wide OwnerTree rollout.
 	// +optional
 	Phase RolloutPhase `json:"phase,omitempty"`
 
-	// Canary membership is frozen roots for this fleet cycle.
+	// Canary membership is frozen roots for this OwnerTree cycle.
 	// +optional
 	Canary CanaryStatus `json:"canary,omitempty"`
 

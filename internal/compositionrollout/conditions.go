@@ -38,8 +38,8 @@ func updateRolloutConditions(cr *rolloutsv1alpha1.CompositionRollout) {
 	paused := false
 	succeeded := false
 
-	if fleet := cr.Status.Fleet; fleet != nil {
-		switch fleet.Phase {
+	if ot := cr.Status.OwnerTree; ot != nil {
+		switch ot.Phase {
 		case rolloutsv1alpha1.PhaseCanarying,
 			rolloutsv1alpha1.PhaseSoaking,
 			rolloutsv1alpha1.PhasePromoting:
@@ -55,7 +55,7 @@ func updateRolloutConditions(cr *rolloutsv1alpha1.CompositionRollout) {
 			rolloutsv1alpha1.PhaseAborted,
 			"":
 		default:
-			_ = impossiblePhase(fleet.Phase)
+			_ = impossiblePhase(ot.Phase)
 		}
 	}
 

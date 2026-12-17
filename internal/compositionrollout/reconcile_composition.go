@@ -58,7 +58,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	target rolloutsv1alpha1.CompositionTarget,
 	state *rolloutsv1alpha1.CompositionRolloutState,
-	forest rolloutForest, //nolint:unparam // Flat path passes an empty forest; OwnerTree uses reconcileOwnerTreeFleet.
+	forest rolloutForest, //nolint:unparam // Flat path passes an empty forest; OwnerTree uses reconcileOwnerTree.
 ) compositionReconcileResult {
 	res := compositionReconcileResult{requeueAfter: periodicRequeue}
 

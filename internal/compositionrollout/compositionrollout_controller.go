@@ -154,11 +154,11 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 			clearIdlePause(st, rolloutsv1alpha1.PauseReasonOverlap)
 			clearIdlePause(st, rolloutsv1alpha1.PauseReasonSuspended)
 		}
-		if after := r.reconcileOwnerTreeFleet(ctx, cc, cr, targets, forest); after > 0 && after < minRequeue {
+		if after := r.reconcileOwnerTree(ctx, cc, cr, targets, forest); after > 0 && after < minRequeue {
 			minRequeue = after
 		}
 	} else {
-		cr.Status.Fleet = nil
+		cr.Status.OwnerTree = nil
 		for i := range targets {
 			target := targets[i]
 			state := findCompositionState(&cr.Status, target.Name)
