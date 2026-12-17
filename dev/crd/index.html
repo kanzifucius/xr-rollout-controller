@@ -1784,7 +1784,7 @@
 </tbody>
 </table>
 <p><code>status.notificationMisses</code> records a webhook that failed or timed out. One entry per URL, composition, and stage. The controller does not retry it and does not pause the rollout. A later success for that same key removes the entry. See <a href="../notifications/">Notifications</a>.</p>
-<p><code>kubectl get compositionrollouts</code> prints the first composition's phase.</p>
+<p><code>kubectl get compositionrollouts</code> prints Phase, Stage, Outcome, Roots, Healthy and Age. <code>kubectl get compositionrollouts -o wide</code> adds Dry-run, Cluster, Cycle, Started, Completed, Canary, In-wave, Pending, Unhealthy, Paused and Awaiting-approval.</p>
 <p>Two <code>CompositionRollout</code> objects must not claim the same composition. The example admission policy rejects the overlap, and the controller still pauses both if admission is bypassed. In hub mode two objects may share <code>spec.cluster</code> when their compositions differ and each names its own kubeconfig.</p>
 
 

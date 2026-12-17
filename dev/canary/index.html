@@ -1614,7 +1614,7 @@
 </tr>
 <tr>
 <td><code>roots[]</code></td>
-<td>Up to 50 roots, active and unhealthy first; <code>rootsTruncated</code> is true when more exist. Each has <code>id</code> (<code>kind</code>, <code>namespace</code>, <code>name</code>, <code>uid</code>), <code>composition</code>, <code>rootReason</code> (<code>NoOwner</code>, <code>OwnerNotManaged</code> with <code>ownerKind</code> / <code>ownerName</code> of the first owner, or <code>CycleBroken</code>), <code>stage</code> (<code>Canary</code>, <code>Wave</code>, <code>Pending</code>, <code>Updated</code>), <code>tree</code> (<code>members</code> at all depths, <code>depth</code> with root = 0), <code>members</code> (<code>total</code>, <code>updated</code>, <code>healthy</code>), <code>byComposition[]</code> (<code>composition</code>, <code>members</code>, <code>updated</code>, <code>healthy</code>) and up to 3 <code>unhealthy</code> samples with the Ready/Synced reason</td>
+<td>Up to 50 roots, active and unhealthy first; <code>rootsTruncated</code> is true when more exist. Each has <code>id</code> (<code>kind</code>, <code>namespace</code>, <code>name</code>, <code>uid</code>), <code>composition</code>, <code>rootReason</code> (<code>NoOwner</code>, <code>OwnerNotManaged</code> with <code>ownerKind</code> / <code>ownerName</code> of the first owner, or <code>CycleBroken</code>), <code>stage</code> (<code>Canary</code>, <code>Wave</code>, <code>Pending</code>, <code>Updated</code>), <code>tree</code> (<code>members</code> at all depths, <code>depth</code> with root = 0), <code>members</code> (<code>total</code>, <code>updated</code>, <code>healthy</code>, and <code>compositions[]</code> splitting those counts per composition: <code>composition</code>, <code>total</code>, <code>updated</code>, <code>healthy</code>) and up to 3 <code>unhealthy</code> samples with the Ready/Synced reason</td>
 </tr>
 <tr>
 <td><code>canary.selected</code></td>
@@ -1626,7 +1626,7 @@
 </tr>
 </tbody>
 </table>
-<p>Per-XR lists are not kept in status. The coordinator derives pending work from the live XRs, so it resumes correctly after a restart. <code>status.rollouts[]</code> keeps <code>sourceRevision</code> and <code>targetRevision</code> after the rollout returns to <code>Idle</code>. <code>kubectl get xrollout</code> shows phase, stage, roots (<code>updated/total</code>), healthy members, the <code>Succeeded</code> condition and age.</p>
+<p>Per-XR lists are not kept in status. The coordinator derives pending work from the live XRs, so it resumes correctly after a restart. <code>status.rollouts[]</code> keeps <code>sourceRevision</code> and <code>targetRevision</code> after the rollout returns to <code>Idle</code>. <code>kubectl get xrollout</code> shows phase, stage, the last cycle's outcome, roots (<code>updated/total</code>), healthy members and age. <code>-o wide</code> adds dry-run, cluster, cycle id, started and completed times, the canary / in-wave / pending / unhealthy root counts, and the <code>Paused</code> and <code>AwaitingApproval</code> condition status.</p>
 <p>When Idle and caught up, canary/wave are omitted; compositions with no Manual XRs are omitted from <code>rollouts[]</code>.</p>
 <h2 id="canary-selection">Canary selection<a class="headerlink" href="#canary-selection" title="Permanent link">&para;</a></h2>
 <p><code>spec.canary.strategy</code> is one of:</p>
