@@ -35,7 +35,7 @@ import (
 	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
 
-func fleetXR(name, revision string) *unstructured.Unstructured {
+func managedXR(name, revision string) *unstructured.Unstructured {
 	u := xrNamed("team", name)
 	u.SetAPIVersion("example.org/v1")
 	u.SetKind("XDatabase")
@@ -48,7 +48,7 @@ func fleetXR(name, revision string) *unstructured.Unstructured {
 }
 
 // A nil patch client makes any unexpected live write fail the test.
-func fleetReconciler(revision string, xrs ...runtime.Object) *CompositionRolloutReconciler {
+func testReconciler(revision string, xrs ...runtime.Object) *CompositionRolloutReconciler {
 	gv := schema.GroupVersion{Group: "example.org", Version: "v1"}
 	mapper := meta.NewDefaultRESTMapper([]schema.GroupVersion{gv})
 	mapper.Add(gv.WithKind("XDatabase"), meta.RESTScopeNamespace)
@@ -87,7 +87,7 @@ func TestMissingTargetDoesNotPatch(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			r := fleetReconciler(tc.latest, fleetXR("pending", "old"))
+			r := testReconciler(tc.latest, managedXR("pending", "old"))
 			cr := &rolloutsv1alpha1.CompositionRollout{ObjectMeta: metav1.ObjectMeta{Name: "missing-target"}}
 			cr.Spec.Waves.BatchSize = intstr.FromInt32(1)
 			cr.Spec.Triggers = []rolloutsv1alpha1.RolloutTrigger{{Composition: "db", Action: tc.action, Revision: tc.revision}}
@@ -116,7 +116,7 @@ func TestMissingTargetDoesNotPatch(t *testing.T) {
 	}
 }
 
-func TestPromotionCompletesFromLiveFleet(t *testing.T) {
+func TestPromotionCompletesFromLiveManaged(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		name   string
@@ -138,7 +138,7 @@ func TestPromotionCompletesFromLiveFleet(t *testing.T) {
 			cr.Spec.Waves.BatchSize = intstr.FromInt32(1)
 			patches := &selectivePatchFailer{}
 			live := "old"
-			r := fleetReconciler("new", fleetXR("canary", live))
+			r := testReconciler("new", managedXR("canary", live))
 			state := &rolloutsv1alpha1.CompositionRolloutState{Composition: "db", Phase: rolloutsv1alpha1.PhaseIdle}
 			step := func() {
 				r.Client = patches
@@ -153,10 +153,10 @@ func TestPromotionCompletesFromLiveFleet(t *testing.T) {
 				}
 				if phase == rolloutsv1alpha1.PhaseCanarying && !tc.dry {
 					live = "new"
-					r = fleetReconciler("new", fleetXR("canary", live))
+					r = testReconciler("new", managedXR("canary", live))
 				}
 				if phase == rolloutsv1alpha1.PhaseSoaking && tc.shrunk {
-					r = fleetReconciler("new", fleetXR("canary", live), fleetXR("w1", "old"), fleetXR("w2", "old"), fleetXR("w3", "old"))
+					r = testReconciler("new", managedXR("canary", live), managedXR("w1", "old"), managedXR("w2", "old"), managedXR("w3", "old"))
 				}
 			}
 			wantUpdates := 1
@@ -165,7 +165,7 @@ func TestPromotionCompletesFromLiveFleet(t *testing.T) {
 					t.Fatalf("initial wave = %#v", state.Wave)
 				}
 				wantUpdates++
-				r = fleetReconciler("new", fleetXR("canary", live), fleetXR("w1", live))
+				r = testReconciler("new", managedXR("canary", live), managedXR("w1", live))
 				step()
 				if state.Phase != rolloutsv1alpha1.PhasePromoting || state.CompletedAt != nil || (tc.dry && state.DryRun.CompletedAt != nil) {
 					t.Fatalf("completed before final wave soak: %#v", state)
@@ -206,7 +206,7 @@ func TestPromotionChecksHealthBeforeCompletion(t *testing.T) {
 				Composition: "db", Phase: rolloutsv1alpha1.PhasePromoting, TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "new"},
 				Canary: rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "team", Name: "canary"}}},
 			}
-			xr := fleetXR("canary", "new")
+			xr := managedXR("canary", "new")
 			if tc.wave {
 				end := metav1.NewTime(time.Now().Add(-time.Second))
 				state.Wave = rolloutsv1alpha1.WaveStatus{Current: 1, Total: 1, WaveEndsAt: &end}
@@ -214,7 +214,7 @@ func TestPromotionChecksHealthBeforeCompletion(t *testing.T) {
 			} else {
 				setReadySynced(xr, false, true)
 			}
-			r := fleetReconciler("new", xr)
+			r := testReconciler("new", xr)
 			r.reconcileComposition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db"}, state, rolloutForest{})
 			if state.Phase != rolloutsv1alpha1.PhasePaused || state.CompletedAt != nil || state.PauseReason == nil ||
 				state.PauseReason.Reason != rolloutsv1alpha1.PauseReasonWaveUnhealthy {

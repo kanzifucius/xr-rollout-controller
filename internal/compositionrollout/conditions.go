@@ -38,6 +38,27 @@ func updateRolloutConditions(cr *rolloutsv1alpha1.CompositionRollout) {
 	paused := false
 	succeeded := false
 
+	if ot := cr.Status.OwnerTree; ot != nil {
+		switch ot.Phase {
+		case rolloutsv1alpha1.PhaseCanarying,
+			rolloutsv1alpha1.PhaseSoaking,
+			rolloutsv1alpha1.PhasePromoting:
+			progressing = true
+		case rolloutsv1alpha1.PhaseAwaitingApproval:
+			progressing = true
+			awaiting = true
+		case rolloutsv1alpha1.PhasePaused:
+			paused = true
+		case rolloutsv1alpha1.PhaseCompleted:
+			succeeded = true
+		case rolloutsv1alpha1.PhaseIdle,
+			rolloutsv1alpha1.PhaseAborted,
+			"":
+		default:
+			_ = impossiblePhase(ot.Phase)
+		}
+	}
+
 	for i := range cr.Status.Rollouts {
 		st := &cr.Status.Rollouts[i]
 		switch st.Phase {
@@ -104,18 +125,18 @@ func impossiblePhase(ph rolloutsv1alpha1.RolloutPhase) neverPhase {
 	return n
 }
 
-type neverFleetOrdering struct{}
+type neverOrdering struct{}
 
 //nolint:unparam // the result exists only to force exhaustive switch handling
-func impossibleFleetOrdering(o rolloutsv1alpha1.FleetOrdering) neverFleetOrdering {
+func impossibleOrdering(o rolloutsv1alpha1.Ordering) neverOrdering {
 	switch o {
-	case rolloutsv1alpha1.FleetOrderingOwnerTree,
-		rolloutsv1alpha1.FleetOrderingFlat,
+	case rolloutsv1alpha1.OrderingOwnerTree,
+		rolloutsv1alpha1.OrderingFlat,
 		"":
 	default:
-		var n neverFleetOrdering
+		var n neverOrdering
 		return n
 	}
-	var n neverFleetOrdering
+	var n neverOrdering
 	return n
 }

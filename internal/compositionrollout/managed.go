@@ -31,7 +31,7 @@ type xrIndex map[string]*unstructured.Unstructured
 
 // One observation feeds counts, canary shrink, health and patch selection.
 // Only progress uses simulated updates; status counts are always live.
-type fleetSnapshot struct {
+type managedSnapshot struct {
 	managed       []unstructured.Unstructured
 	byKey         xrIndex
 	pendingWave   []rollout.Candidate
@@ -45,26 +45,26 @@ type fleetSnapshot struct {
 	ownerTree bool
 }
 
-func observeFleet(
+func observeManaged(
 	managed []unstructured.Unstructured,
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	revision string,
 	dryRun bool,
-) fleetSnapshot {
-	return observeFleetOrdered(managed, state, revision, dryRun, rolloutsv1alpha1.FleetOrderingFlat, rolloutForest{}, "")
+) managedSnapshot {
+	return observeManagedOrdered(managed, state, revision, dryRun, rolloutsv1alpha1.OrderingFlat, rolloutForest{}, "")
 }
 
-func observeFleetOrdered(
+func observeManagedOrdered(
 	managed []unstructured.Unstructured,
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	revision string,
 	dryRun bool,
-	ordering rolloutsv1alpha1.FleetOrdering,
+	ordering rolloutsv1alpha1.Ordering,
 	rf rolloutForest,
 	composition string,
-) fleetSnapshot {
-	if ordering != rolloutsv1alpha1.FleetOrderingOwnerTree {
-		return observeFleetFlat(managed, state, revision, dryRun)
+) managedSnapshot {
+	if ordering != rolloutsv1alpha1.OrderingOwnerTree {
+		return observeManagedFlat(managed, state, revision, dryRun)
 	}
 	if len(managed) > 0 {
 		inForest := false
@@ -75,18 +75,18 @@ func observeFleetOrdered(
 			}
 		}
 		if !inForest {
-			return observeFleetFlat(managed, state, revision, dryRun)
+			return observeManagedFlat(managed, state, revision, dryRun)
 		}
 	}
-	f := observeFleetOwnerTree(managed, state, revision, dryRun, rf, composition)
+	f := observeManagedOwnerTree(managed, state, revision, dryRun, rf, composition)
 	f.ownerTree = true
 	return f
 }
 
-func observeFleetFlat(
+func observeManagedFlat(
 	managed []unstructured.Unstructured, state *rolloutsv1alpha1.CompositionRolloutState, revision string, dryRun bool,
-) fleetSnapshot {
-	f := fleetSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
+) managedSnapshot {
+	f := managedSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
 	canaries := make(map[string]bool, len(state.Canary.Selected))
 	for _, ref := range state.Canary.Selected {
 		canaries[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = true
@@ -131,15 +131,15 @@ func observeFleetFlat(
 	return f
 }
 
-func observeFleetOwnerTree(
+func observeManagedOwnerTree(
 	managed []unstructured.Unstructured,
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	revision string,
 	dryRun bool,
 	rf rolloutForest,
 	composition string,
-) fleetSnapshot {
-	f := fleetSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
+) managedSnapshot {
+	f := managedSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
 	simulated := simulatedKeys(state, revision, dryRun)
 	updatedKeys := make(map[string]bool, len(managed))
 
@@ -236,7 +236,7 @@ func fullTree(rf rolloutForest, root rollout.Candidate, fallback []rollout.Candi
 }
 
 func observeOwnerTreeCanary(
-	f *fleetSnapshot,
+	f *managedSnapshot,
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	rf rolloutForest,
 	composition string,
@@ -259,7 +259,7 @@ func observeOwnerTreeCanary(
 }
 
 func observeOwnerTreeWaves(
-	f *fleetSnapshot,
+	f *managedSnapshot,
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	rf rolloutForest,
 	composition string,
@@ -313,7 +313,7 @@ func healthItemForXR(u *unstructured.Unstructured) rollout.HealthItem {
 
 // Evaluate after shrinking the frozen set, so departed members do not
 // count against the number of patches required to enter soak.
-func (f fleetSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1.CompositionRolloutState, spec *rolloutsv1alpha1.CompositionRolloutSpec) {
+func (f managedSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1.CompositionRolloutState, spec *rolloutsv1alpha1.CompositionRolloutSpec) {
 	now := time.Now()
 	if n := len(state.Canary.Selected); n > 0 {
 		in.CanaryAllPatched = f.patchedCanary == n
@@ -326,7 +326,7 @@ func (f fleetSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1
 			in.CanaryFailed = in.CanaryFailed || now.Sub(state.StartedAt.Time) > timeout
 		}
 	} else if f.ownerTree && len(f.managed) > 0 {
-		// Dependent-only: parents drive patches; enter soak once the fleet is
+		// Dependent-only: parents drive patches; enter soak once the managed set is
 		// current (live or simulated under dry-run).
 		in.CanaryAllPatched = f.progressUpdated == len(f.managed)
 	}

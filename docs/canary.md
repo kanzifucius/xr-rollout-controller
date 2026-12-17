@@ -11,14 +11,14 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 `autoStart: true` (the default) enters `Canarying` when a newer revision appears. `onNewRevision: Restart` drops an in-flight target and starts again on the newest revision. `Queue` finishes the current rollout first.
 
-## Fleet ordering
+## Managed-set ordering
 
 `spec.ordering` is `OwnerTree` (default) or `Flat`.
 
 | Ordering | Unit of work |
 |----------|--------------|
-| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout` fleet. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count roots. Selecting a root patches that XR and its fleet dependents (each to its own composition's target revision), parent first. Soak waits until the **entire tree** is Ready and Synced; unhealthy budget is still in roots. OwnerRefs outside this fleet are ignored, so those XRs are roots. A composition whose Manual XRs are all dependents of other compositions on the same object does not pause with `CanarySetEmpty`; it waits for parent trees to move them. |
-| `Flat` | Individual XRs (legacy behaviour). |
+| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout` fleet. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots across the whole object** (not per composition in parallel). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` and mirrored onto `status.rollouts[]`. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
+| `Flat` | Individual XRs; each composition keeps its own independent canary, soak, and waves (legacy behaviour). |
 
 ## Canary selection
 
@@ -32,7 +32,7 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 `Count` and `Percent` order candidates by a hash of the XR UID, with namespace and name as the tie-break, so the same XRs are chosen across restarts. `preferredNamespaces` draws from those namespaces first, in list order, and is ignored for `LabelSelector`. Those two strategies do not read `canary.labelSelector`.
 
-The chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. Under `OwnerTree` that list is the frozen **roots**. A canary that leaves the live Manual fleet (deleted, flipped to Automatic, or outside `xrSelector`) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with `CanarySetEmpty`.
+Under `Flat`, the chosen set is stored in `status.rollouts[].canary.selected` when canarying starts and is not recomputed for that rollout. Under `OwnerTree`, frozen roots are stored in `status.ownerTree.canary.selected` (and mirrored onto compositions that own those roots). A canary that leaves the live managed Manual set (deleted, flipped to Automatic, or outside `xrSelector`) is dropped from that list. If the set becomes empty while canarying, soaking, awaiting approval, or promoting, the rollout pauses with `CanarySetEmpty`.
 
 ## LabelSelector strategy
 
@@ -50,7 +50,7 @@ canary:
         values: ["true"]
 ```
 
-A manifest that sets both the fleet selector and this canary selector is in [Fleet and canary together](crd.md#fleet-and-canary-together).
+A manifest that sets both the XR selector and this canary selector is in [Managed XRs and canary together](crd.md#fleet-and-canary-together).
 
 Canaries are patched with server-side apply, field manager `xr-rollout-controller`, changing only `spec.crossplane.compositionRevisionRef.name`. The apply is forced, so the controller takes ownership of that field from any other manager, including Crossplane. It never forces any other field.
 
@@ -66,9 +66,9 @@ A dry run records those patches in `status.rollouts[].dryRun.wouldUpdate` and do
 
 After the gate, the remainder moves in waves. `waves.batchSize` is an integer or a percentage string such as `"10%"` of remaining candidates (XRs or roots). `maxConcurrentUpdates` (default 20) caps in-flight patches. `waveSoak` (default `5m`) is the health hold between waves, with its own `maxUnhealthy` (default `0`).
 
-A failed wave pauses with `WaveUnhealthy`. The last wave must also pass its full health hold. `wave.total` is an estimate: if pending XRs leave the governed fleet, the controller finishes once the remaining XRs are on target and healthy. It records the actual wave count on completion.
+A failed wave pauses with `WaveUnhealthy`. The last wave must also pass its full health hold. `wave.total` is an estimate: if pending XRs leave the managed set, the controller finishes once the remaining XRs are on target and healthy. It records the actual wave count on completion.
 
-If every XR is a canary (including a fleet of one), the canary soak and promotion gate still apply. The controller rechecks health after the gate and finishes without starting an empty wave. A live rollout enters `Completed`, then `Idle`. A dry run counts simulated updates and goes straight to `Idle`, recording only `dryRun.completedAt`.
+If every XR is a canary (including a set of one), the canary soak and promotion gate still apply. The controller rechecks health after the gate and finishes without starting an empty wave. A live rollout enters `Completed`, then `Idle`. A dry run counts simulated updates and goes straight to `Idle`, recording only `dryRun.completedAt`.
 
 ## Pause
 

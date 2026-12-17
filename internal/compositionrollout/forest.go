@@ -36,6 +36,11 @@ type rolloutForest struct {
 	// revisionByComposition is the patch target per composition (in-flight
 	// target when set, otherwise the latest listed revision).
 	revisionByComposition map[string]string
+	// latestByComposition is the newest CompositionRevision per composition.
+	latestByComposition map[string]revisionRecord
+	// managedByComposition is Manual XRs keyed by composition name.
+	managedByComposition   map[string][]unstructured.Unstructured
+	unmanagedByComposition map[string]int32
 }
 
 func (r *CompositionRolloutReconciler) buildRolloutForest(
@@ -45,9 +50,12 @@ func (r *CompositionRolloutReconciler) buildRolloutForest(
 	targets []rolloutsv1alpha1.CompositionTarget,
 ) (rolloutForest, error) {
 	out := rolloutForest{
-		byKey:                 make(map[string]*unstructured.Unstructured),
-		compByKey:             make(map[string]string),
-		revisionByComposition: make(map[string]string, len(targets)),
+		byKey:                  make(map[string]*unstructured.Unstructured),
+		compByKey:              make(map[string]string),
+		revisionByComposition:  make(map[string]string, len(targets)),
+		latestByComposition:    make(map[string]revisionRecord, len(targets)),
+		managedByComposition:   make(map[string][]unstructured.Unstructured, len(targets)),
+		unmanagedByComposition: make(map[string]int32, len(targets)),
 	}
 	nodes := make([]rollout.TreeNode, 0)
 
@@ -57,6 +65,7 @@ func (r *CompositionRolloutReconciler) buildRolloutForest(
 		if err != nil {
 			return rolloutForest{}, fmt.Errorf("list revisions for %s: %w", target.Name, err)
 		}
+		out.latestByComposition[target.Name] = latest
 		state := findCompositionState(&cr.Status, target.Name)
 		rev := activeRevision(state, latest.name)
 		if rev != "" {
@@ -76,7 +85,9 @@ func (r *CompositionRolloutReconciler) buildRolloutForest(
 		if err != nil {
 			return rolloutForest{}, fmt.Errorf("list XRs for %s: %w", target.Name, err)
 		}
-		managed, _ := partitionFleet(xrs, target)
+		managed, unmanaged := partitionManaged(xrs, target)
+		out.managedByComposition[target.Name] = managed
+		out.unmanagedByComposition[target.Name] = unmanaged
 		for j := range managed {
 			out.stored = append(out.stored, managed[j])
 			u := &out.stored[len(out.stored)-1]

@@ -22,7 +22,7 @@ import (
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 )
 
-func TestFleetLogValues(t *testing.T) {
+func TestManagedLogValues(t *testing.T) {
 	t.Parallel()
 
 	state := &rolloutsv1alpha1.CompositionRolloutState{
@@ -42,7 +42,7 @@ func TestFleetLogValues(t *testing.T) {
 			Unhealthy: 0,
 		},
 	}
-	vals := fleetLogValues(state, 8)
+	vals := managedLogValues(state, 8)
 	got := map[string]any{}
 	for i := 0; i+1 < len(vals); i += 2 {
 		key, ok := vals[i].(string)

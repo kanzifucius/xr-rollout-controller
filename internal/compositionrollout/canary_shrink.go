@@ -26,7 +26,7 @@ import (
 )
 
 // shrinkCanarySelected drops frozen canary members that are no longer in the
-// live Manual fleet (deleted, policy flipped to Automatic, or left the
+// live managed Manual set (deleted, policy flipped to Automatic, or left the
 // xrSelector). Membership is not recomputed; only missing refs are removed.
 func shrinkCanarySelected(
 	selected []rolloutsv1alpha1.XRRef,
@@ -123,7 +123,7 @@ func (r *CompositionRolloutReconciler) reconcileCanaryShrink(
 	}
 
 	r.pauseComposition(cc, cr, target.Name, state, rolloutsv1alpha1.PauseReasonCanarySetEmpty,
-		"canary set empty after members left the governed fleet")
+		"canary set empty after members left the managed set")
 	logger.Info("rollout paused",
 		"from", string(state.PhaseBeforePause),
 		"reason", rolloutsv1alpha1.PauseReasonCanarySetEmpty,

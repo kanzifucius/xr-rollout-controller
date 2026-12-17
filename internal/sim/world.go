@@ -138,7 +138,7 @@ func newRollout(name, composition string, canaryLimit, waveBatch int32, soak tim
 		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
 			Compositions:  []rolloutsv1alpha1.CompositionTarget{{Name: composition}},
 			AutoStart:     &as,
-			Ordering:      rolloutsv1alpha1.FleetOrderingFlat,
+			Ordering:      rolloutsv1alpha1.OrderingFlat,
 			OnNewRevision: rolloutsv1alpha1.NewRevisionQueue,
 			Canary: rolloutsv1alpha1.CanarySpec{
 				Strategy: rolloutsv1alpha1.CanaryStrategyCount,
@@ -334,7 +334,7 @@ func (w *World) ensureOverlapClaim() {
 		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
 			Compositions: []rolloutsv1alpha1.CompositionTarget{{Name: compName}},
 			AutoStart:    &auto,
-			Ordering:     rolloutsv1alpha1.FleetOrderingFlat,
+			Ordering:     rolloutsv1alpha1.OrderingFlat,
 			Canary:       rolloutsv1alpha1.CanarySpec{Strategy: rolloutsv1alpha1.CanaryStrategyCount, Count: int32Ptr(1)},
 			Soak:         rolloutsv1alpha1.SoakSpec{Duration: metav1.Duration{Duration: w.SoakDuration}},
 			Promotion:    rolloutsv1alpha1.PromotionSpec{DefaultPolicy: rolloutsv1alpha1.PromotionManualApproval},

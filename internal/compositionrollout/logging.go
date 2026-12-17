@@ -35,8 +35,8 @@ func rolloutLogger(ctx context.Context, cc clusterClients, cr *rolloutsv1alpha1.
 	)
 }
 
-// fleetLogValues are counts operators use to follow a rollout in controller logs.
-func fleetLogValues(state *rolloutsv1alpha1.CompositionRolloutState, pending int) []any {
+// managedLogValues are counts operators use to follow a rollout in controller logs.
+func managedLogValues(state *rolloutsv1alpha1.CompositionRolloutState, pending int) []any {
 	if state == nil {
 		return nil
 	}

@@ -66,7 +66,7 @@ type xrSpec struct {
 	ownerName string // optional: set ownerReference to this XR in the same namespace after create
 }
 
-type seededFleet struct {
+type seededManaged struct {
 	scenario    string
 	ns          string
 	composition string
@@ -94,7 +94,7 @@ type rolloutSpec struct {
 	dryRun        bool
 }
 
-var activeFleet *seededFleet
+var activeManaged *seededManaged
 
 func installScenarioCluster() {
 	By("installing Crossplane")
@@ -143,14 +143,14 @@ func teardownScenarioCluster() {
 	makeInRepo("undeploy", "ignore-not-found=true")
 }
 
-func seedFleet(scenario string, specs []xrSpec) seededFleet {
-	f := seededFleet{
+func seedManaged(scenario string, specs []xrSpec) seededManaged {
+	f := seededManaged{
 		scenario:    scenario,
 		ns:          "e2e-" + scenario,
 		composition: scenario,
 		rollout:     scenario,
 	}
-	activeFleet = &f
+	activeManaged = &f
 	_, err := run("kubectl", "create", "ns", f.ns)
 	if err != nil && !strings.Contains(err.Error(), "AlreadyExists") {
 		Expect(err).NotTo(HaveOccurred())
@@ -184,11 +184,11 @@ func seedFleet(scenario string, specs []xrSpec) seededFleet {
 }
 
 func cleanupActiveFleet() {
-	if activeFleet == nil {
+	if activeManaged == nil {
 		return
 	}
-	f := activeFleet
-	activeFleet = nil
+	f := activeManaged
+	activeManaged = nil
 	_, _ = run("kubectl", "delete", "ns", f.ns, "--wait=false")
 	_, _ = run("kubectl", "delete", rolloutResource, "-l", scenarioLabel+"="+f.scenario, "--wait=false")
 	_, _ = run("kubectl", "delete", compositionResource, f.composition, "--wait=false")
@@ -198,14 +198,14 @@ func cleanupActiveFleet() {
 	)
 }
 
-func applyRollout(f seededFleet, spec rolloutSpec) {
+func applyRollout(f seededManaged, spec rolloutSpec) {
 	if spec.rolloutName == "" {
 		spec.rolloutName = f.rollout
 	}
 	applyYAML(rolloutYAML(f, spec))
 }
 
-func rolloutYAML(f seededFleet, spec rolloutSpec) string {
+func rolloutYAML(f seededManaged, spec rolloutSpec) string {
 	if spec.soak == "" {
 		spec.soak = "3s"
 	}
@@ -352,7 +352,7 @@ func waitReady(ns, name string) {
 }
 
 func waitState(
-	f seededFleet,
+	f seededManaged,
 	timeout time.Duration,
 	match func(rolloutsv1alpha1.CompositionRolloutState) bool,
 ) rolloutsv1alpha1.CompositionRolloutState {
@@ -376,19 +376,36 @@ func stateDetail(st rolloutsv1alpha1.CompositionRolloutState) string {
 	)
 }
 
-func waitPhase(f seededFleet, phase rolloutsv1alpha1.RolloutPhase) rolloutsv1alpha1.CompositionRolloutState {
+func waitPhase(f seededManaged, phase rolloutsv1alpha1.RolloutPhase) rolloutsv1alpha1.CompositionRolloutState {
 	return waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
 		return st.Phase == phase
 	})
 }
 
-func waitPaused(f seededFleet, reason string) rolloutsv1alpha1.CompositionRolloutState {
+func waitOwnerTree(
+	f seededManaged,
+	timeout time.Duration,
+	match func(*rolloutsv1alpha1.OwnerTreeStatus) bool,
+) *rolloutsv1alpha1.OwnerTreeStatus {
+	var got *rolloutsv1alpha1.OwnerTreeStatus
+	Eventually(func(g Gomega) {
+		cr, err := getRollout(f.rollout)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(cr.Status.OwnerTree).NotTo(BeNil())
+		g.Expect(match(cr.Status.OwnerTree)).To(BeTrue(),
+			fmt.Sprintf("ownerTree phase=%s selected=%v", cr.Status.OwnerTree.Phase, cr.Status.OwnerTree.Canary.Selected))
+		got = cr.Status.OwnerTree
+	}).WithTimeout(timeout).WithPolling(2 * time.Second).Should(Succeed())
+	return got
+}
+
+func waitPaused(f seededManaged, reason string) rolloutsv1alpha1.CompositionRolloutState {
 	return waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
 		return st.Phase == rolloutsv1alpha1.PhasePaused && pauseReason(st) == reason
 	})
 }
 
-func waitFinished(f seededFleet) {
+func waitFinished(f seededManaged) {
 	Eventually(func(g Gomega) {
 		for _, name := range f.xrs {
 			raw, err := getXR(f.ns, name)
@@ -404,7 +421,7 @@ func waitFinished(f seededFleet) {
 	}).WithTimeout(4 * time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 }
 
-func snapshotFleet(f seededFleet) map[string][]byte {
+func snapshotManaged(f seededManaged) map[string][]byte {
 	out := make(map[string][]byte, len(f.xrs))
 	for _, name := range f.xrs {
 		out[name] = mustXR(f.ns, name)
@@ -412,7 +429,7 @@ func snapshotFleet(f seededFleet) map[string][]byte {
 	return out
 }
 
-func assertRevisionWrite(f seededFleet, name, rev string, before map[string][]byte) {
+func assertRevisionWrite(f seededManaged, name, rev string, before map[string][]byte) {
 	after := mustXR(f.ns, name)
 	Expect(revisionRef(after)).To(Equal(rev), name)
 	Expect(specWithoutRevisionName(before[name])).To(Equal(specWithoutRevisionName(after)), name)
@@ -420,7 +437,7 @@ func assertRevisionWrite(f seededFleet, name, rev string, before map[string][]by
 	assertControllerFields(after, revisionRef(before[name]) != rev)
 }
 
-func assertUnchangedXR(f seededFleet, name string, before map[string][]byte) {
+func assertUnchangedXR(f seededManaged, name string, before map[string][]byte) {
 	after := mustXR(f.ns, name)
 	Expect(canonicalSpec(after)).To(Equal(canonicalSpec(before[name])), name)
 	Expect(labelsOf(before[name])).To(Equal(labelsOf(after)), name)
@@ -627,7 +644,7 @@ func deleteRevision(name string) {
 	}).WithTimeout(time.Minute).WithPolling(2 * time.Second).Should(Succeed())
 }
 
-func createPinnedXR(f seededFleet, name, rev string) {
+func createPinnedXR(f seededManaged, name, rev string) {
 	xr := xrSpec{name: name}
 	doc := xrYAML(f, xr)
 	doc = strings.Replace(doc, "compositionRef:\n      name: "+f.composition+"\n",
@@ -641,15 +658,15 @@ func createPinnedXR(f seededFleet, name, rev string) {
 }
 
 func dumpScenarioFailure() {
-	if activeFleet == nil {
+	if activeManaged == nil {
 		return
 	}
 	_, _ = fmt.Fprintf(GinkgoWriter, "controller logs:\n")
 	out, _ := run("kubectl", "logs", "-n", namespace, "-l", "control-plane=controller-manager", "--tail=200")
 	_, _ = fmt.Fprintf(GinkgoWriter, "%s\n", out)
-	out, _ = run("kubectl", "get", rolloutResource, "-l", scenarioLabel+"="+activeFleet.scenario, "-o", "yaml")
+	out, _ = run("kubectl", "get", rolloutResource, "-l", scenarioLabel+"="+activeManaged.scenario, "-o", "yaml")
 	_, _ = fmt.Fprintf(GinkgoWriter, "rollouts:\n%s\n", out)
-	out, _ = run("kubectl", "get", xrResource, "-n", activeFleet.ns, "-o", "yaml")
+	out, _ = run("kubectl", "get", xrResource, "-n", activeManaged.ns, "-o", "yaml")
 	_, _ = fmt.Fprintf(GinkgoWriter, "xrs:\n%s\n", out)
 }
 
@@ -894,7 +911,7 @@ spec:
 `, name, scenarioLabel, name, xrGroup, xrVersion, xrKind, generation)
 }
 
-func xrYAML(f seededFleet, xr xrSpec) string {
+func xrYAML(f seededManaged, xr xrSpec) string {
 	labels := fmt.Sprintf("    %s: %s\n", scenarioLabel, f.scenario)
 	if xr.canary {
 		labels += fmt.Sprintf("    %s: %q\n", canaryLabel, canaryLabelValue)
