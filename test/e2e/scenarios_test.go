@@ -48,6 +48,8 @@ var scenarioCases = []struct {
 	{"a dry run waits for Approve and does not write XRs", dryRunAwaitsApproval},
 	{"a dry run pauses an unhealthy canary and does not write XRs", dryRunUnhealthyCanary},
 	{"OwnerTree canary root patches the dependent tree", ownerTreeCanaryUpdatesTree},
+	{"OwnerTree freezes canary roots on status.ownerTree", ownerTreeStatusFreezesRoots},
+	{"OwnerTree percent canaries one root-tree", ownerTreePercentCanaryRootTree},
 	{"Flat ordering keeps per-XR canary selection", flatOrderingCanary},
 	{"suspend pauses every composition until cleared", suspendPausesUntilCleared},
 }
@@ -75,13 +77,13 @@ func restoreScenarioCluster() {
 }
 
 func labelSelectorCanary() {
-	f := seedFleet("label-selector-canary", []xrSpec{
+	f := seedManaged("label-selector-canary", []xrSpec{
 		{name: "a", canary: true},
 		{name: "b", canary: true},
 		{name: "c"},
 		{name: "d"},
 	})
-	before := snapshotFleet(f)
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector)})
 	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	Expect(selectedKeys(st)).To(Equal(xrKeys(f.ns, "a", "b")))
@@ -92,8 +94,8 @@ func labelSelectorCanary() {
 }
 
 func labelSelectorEmpty() {
-	f := seedFleet("label-selector-empty", []xrSpec{{name: "a"}, {name: "b"}})
-	before := snapshotFleet(f)
+	f := seedManaged("label-selector-empty", []xrSpec{{name: "a"}, {name: "b"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy:  string(rolloutsv1alpha1.CanaryStrategyLabelSelector),
 		matchNone: true,
@@ -120,7 +122,7 @@ func percentCanaryStable() {
 }
 
 func canaryStableAcrossRestart(scenario string, spec rolloutSpec, want int) {
-	f := seedFleet(scenario, []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}, {name: "d"}})
+	f := seedManaged(scenario, []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}, {name: "d"}})
 	applyRollout(f, spec)
 	st := waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
 		return st.Phase == rolloutsv1alpha1.PhaseSoaking && len(st.Canary.Selected) == want
@@ -137,8 +139,8 @@ func canaryStableAcrossRestart(scenario string, spec rolloutSpec, want int) {
 }
 
 func soakPasses() {
-	f := seedFleet("soak-passes", []xrSpec{{name: "a", canary: true}, {name: "b"}})
-	before := snapshotFleet(f)
+	f := seedManaged("soak-passes", []xrSpec{{name: "a", canary: true}, {name: "b"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector), soak: "3s"})
 	waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	assertRevisionWrite(f, "a", f.target, before)
@@ -146,8 +148,8 @@ func soakPasses() {
 }
 
 func soakFlapPauses() {
-	f := seedFleet("soak-flap", []xrSpec{{name: "a", canary: true}, {name: "b"}})
-	before := snapshotFleet(f)
+	f := seedManaged("soak-flap", []xrSpec{{name: "a", canary: true}, {name: "b"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy:      string(rolloutsv1alpha1.CanaryStrategyLabelSelector),
 		soak:          "5m",
@@ -163,8 +165,8 @@ func soakFlapPauses() {
 }
 
 func devAutoPromotes() {
-	f := seedFleet("dev-auto-promote", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
-	before := snapshotFleet(f)
+	f := seedManaged("dev-auto-promote", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
 		count:    1,
@@ -180,8 +182,8 @@ func devAutoPromotes() {
 
 func prodAwaitsApproval() {
 	setControllerEnvironment("prod")
-	f := seedFleet("prod-approval", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
-	before := snapshotFleet(f)
+	f := seedManaged("prod-approval", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
 		count:    1,
@@ -207,10 +209,10 @@ func prodAwaitsApproval() {
 }
 
 func badCanaryResumeAbort() {
-	f := seedFleet("bad-canary", []xrSpec{{name: "a", canary: true}, {name: "b"}, {name: "c"}})
+	f := seedManaged("bad-canary", []xrSpec{{name: "a", canary: true}, {name: "b"}, {name: "c"}})
 	scaleCrossplane(0)
 	setXRConditions(f.ns, "a", "False")
-	before := snapshotFleet(f)
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector), soak: "3s"})
 	st := waitPaused(f, rolloutsv1alpha1.PauseReasonCanaryUnhealthy)
 	Expect(st.PhaseBeforePause).To(Equal(rolloutsv1alpha1.PhaseCanarying))
@@ -237,9 +239,9 @@ func badCanaryResumeAbort() {
 func ssaConflictForceTaken() {
 	// Another field manager owns compositionRevisionRef. The controller
 	// force-applies only that field, so the canary still moves forward.
-	f := seedFleet("ssa-conflict", []xrSpec{{name: "a", canary: true}, {name: "b"}})
+	f := seedManaged("ssa-conflict", []xrSpec{{name: "a", canary: true}, {name: "b"}})
 	ownRevision(f.ns, "a", f.composition, f.source)
-	before := snapshotFleet(f)
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector)})
 	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	Expect(selectedKeys(st)).To(Equal(xrKeys(f.ns, "a")))
@@ -250,8 +252,8 @@ func ssaConflictForceTaken() {
 func overlapClaimRejected() {
 	// The admission policy cannot see sibling rollouts, so rejection is the
 	// reconciler pausing both objects before any XR write.
-	f := seedFleet("overlap-claim", []xrSpec{{name: "a"}, {name: "b"}})
-	before := snapshotFleet(f)
+	f := seedManaged("overlap-claim", []xrSpec{{name: "a"}, {name: "b"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
 		count:    1,
@@ -281,8 +283,8 @@ func overlapClaimRejected() {
 }
 
 func driftPolicyFlip() {
-	f := seedFleet("drift-policy", []xrSpec{{name: "canary", canary: true}, {name: "stay"}, {name: "flip"}})
-	before := snapshotFleet(f)
+	f := seedManaged("drift-policy", []xrSpec{{name: "canary", canary: true}, {name: "stay"}, {name: "flip"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector), soak: "3s"})
 	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	runOrFail("kubectl", "patch", xrResource, "flip", "-n", f.ns, "--type=json",
@@ -308,8 +310,8 @@ func driftPolicyFlip() {
 }
 
 func driftXRDeleted() {
-	f := seedFleet("drift-deleted", []xrSpec{{name: "canary", canary: true}, {name: "stay"}, {name: "gone"}})
-	before := snapshotFleet(f)
+	f := seedManaged("drift-deleted", []xrSpec{{name: "canary", canary: true}, {name: "stay"}, {name: "gone"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector), soak: "3s"})
 	waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	runOrFail("kubectl", "delete", xrResource, "gone", "-n", f.ns, "--wait=true")
@@ -322,7 +324,7 @@ func driftXRDeleted() {
 }
 
 func driftXRCreated() {
-	f := seedFleet("drift-created", []xrSpec{{name: "canary", canary: true}, {name: "stay"}})
+	f := seedManaged("drift-created", []xrSpec{{name: "canary", canary: true}, {name: "stay"}})
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector), soak: "3s"})
 	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	frozen := selectedKeys(st)
@@ -345,8 +347,8 @@ func driftXRCreated() {
 }
 
 func driftTargetRevisionGone() {
-	f := seedFleet("drift-revision-gone", []xrSpec{{name: "canary", canary: true}, {name: "stay"}})
-	before := snapshotFleet(f)
+	f := seedManaged("drift-revision-gone", []xrSpec{{name: "canary", canary: true}, {name: "stay"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector), soak: "3s"})
 	waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	scaleCrossplane(0)
@@ -362,8 +364,8 @@ func unsuspend(name string) {
 }
 
 func dryRunAutoPromotes() {
-	f := seedFleet("dry-run-auto", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
-	before := snapshotFleet(f)
+	f := seedManaged("dry-run-auto", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
 		count:    1,
@@ -395,8 +397,8 @@ func dryRunAutoPromotes() {
 
 func dryRunAwaitsApproval() {
 	setControllerEnvironment("prod")
-	f := seedFleet("dry-run-approval", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
-	before := snapshotFleet(f)
+	f := seedManaged("dry-run-approval", []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
 		count:    1,
@@ -432,10 +434,10 @@ func dryRunAwaitsApproval() {
 }
 
 func dryRunUnhealthyCanary() {
-	f := seedFleet("dry-run-unhealthy", []xrSpec{{name: "a", canary: true}, {name: "b"}})
+	f := seedManaged("dry-run-unhealthy", []xrSpec{{name: "a", canary: true}, {name: "b"}})
 	scaleCrossplane(0)
 	setXRConditions(f.ns, "a", "False")
-	before := snapshotFleet(f)
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector),
 		soak:     "3s",
@@ -449,17 +451,17 @@ func dryRunUnhealthyCanary() {
 }
 
 func ownerTreeCanaryUpdatesTree() {
-	f := seedFleet("owner-tree-canary", []xrSpec{
+	f := seedManaged("owner-tree-canary", []xrSpec{
 		{name: "root"},
 		{name: "child", ownerName: "root"},
 		{name: "other"},
 	})
-	before := snapshotFleet(f)
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
 		count:    1,
 		soak:     "3s",
-		ordering: string(rolloutsv1alpha1.FleetOrderingOwnerTree),
+		ordering: string(rolloutsv1alpha1.OrderingOwnerTree),
 		dev:      string(rolloutsv1alpha1.PromotionAutoPromote),
 		waveSoak: "2s",
 	})
@@ -488,16 +490,112 @@ func ownerTreeCanaryUpdatesTree() {
 	}
 }
 
+func ownerTreeStatusFreezesRoots() {
+	f := seedManaged("owner-tree-status", []xrSpec{
+		{name: "root"},
+		{name: "child", ownerName: "root"},
+		{name: "lonely"},
+	})
+	before := snapshotManaged(f)
+	applyRollout(f, rolloutSpec{
+		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
+		count:    1,
+		soak:     "30s",
+		ordering: string(rolloutsv1alpha1.OrderingOwnerTree),
+		dev:      string(rolloutsv1alpha1.PromotionManualApproval),
+	})
+	ot := waitOwnerTree(f, 3*time.Minute, func(ot *rolloutsv1alpha1.OwnerTreeStatus) bool {
+		return ot != nil && len(ot.Canary.Selected) == 1 &&
+			(ot.Phase == rolloutsv1alpha1.PhaseCanarying ||
+				ot.Phase == rolloutsv1alpha1.PhaseSoaking ||
+				ot.Phase == rolloutsv1alpha1.PhaseAwaitingApproval)
+	})
+	Expect(ot.Canary.Selected).To(HaveLen(1))
+	rootName := ot.Canary.Selected[0].Name
+	Expect(rootName).To(BeElementOf("root", "lonely"))
+	Expect(rootName).NotTo(Equal("child"))
+
+	st := waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
+		return len(st.Canary.Selected) == 1
+	})
+	Expect(st.Canary.Selected[0].Name).To(Equal(rootName))
+
+	if rootName == "root" {
+		assertRevisionWrite(f, "root", f.target, before)
+		assertRevisionWrite(f, "child", f.target, before)
+		assertUnchangedXR(f, "lonely", before)
+	} else {
+		assertRevisionWrite(f, "lonely", f.target, before)
+		assertUnchangedXR(f, "root", before)
+		assertUnchangedXR(f, "child", before)
+	}
+}
+
+func ownerTreePercentCanaryRootTree() {
+	// Five roots; 20% → one canary root-tree. Child rides with its parent root.
+	f := seedManaged("owner-tree-percent", []xrSpec{
+		{name: "r0"},
+		{name: "c0", ownerName: "r0"},
+		{name: "r1"},
+		{name: "r2"},
+		{name: "r3"},
+		{name: "r4"},
+	})
+	before := snapshotManaged(f)
+	applyRollout(f, rolloutSpec{
+		strategy:  string(rolloutsv1alpha1.CanaryStrategyPercent),
+		percent:   20,
+		soak:      "3s",
+		ordering:  string(rolloutsv1alpha1.OrderingOwnerTree),
+		dev:       string(rolloutsv1alpha1.PromotionAutoPromote),
+		waveSoak:  "2s",
+		batchSize: "50%",
+	})
+	ot := waitOwnerTree(f, 3*time.Minute, func(ot *rolloutsv1alpha1.OwnerTreeStatus) bool {
+		return ot != nil && len(ot.Canary.Selected) == 1
+	})
+	Expect(ot.Canary.Selected).To(HaveLen(1))
+	canary := ot.Canary.Selected[0].Name
+	Expect(canary).To(BeElementOf("r0", "r1", "r2", "r3", "r4"))
+	Expect(canary).NotTo(Equal("c0"))
+
+	waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
+		return st.Phase == rolloutsv1alpha1.PhaseSoaking ||
+			st.Phase == rolloutsv1alpha1.PhasePromoting ||
+			st.Phase == rolloutsv1alpha1.PhaseIdle ||
+			st.Phase == rolloutsv1alpha1.PhaseCompleted ||
+			st.Phase == rolloutsv1alpha1.PhaseAwaitingApproval
+	})
+
+	assertRevisionWrite(f, canary, f.target, before)
+	if canary == "r0" {
+		assertRevisionWrite(f, "c0", f.target, before)
+	} else {
+		assertUnchangedXR(f, "c0", before)
+	}
+	for _, name := range []string{"r0", "r1", "r2", "r3", "r4"} {
+		if name == canary {
+			continue
+		}
+		assertUnchangedXR(f, name, before)
+	}
+
+	waitFinished(f)
+	for _, name := range f.xrs {
+		assertRevisionWrite(f, name, f.target, before)
+	}
+}
+
 func flatOrderingCanary() {
-	f := seedFleet("flat-ordering", []xrSpec{
+	f := seedManaged("flat-ordering", []xrSpec{
 		{name: "a", canary: true},
 		{name: "b"},
 		{name: "c"},
 	})
-	before := snapshotFleet(f)
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector),
-		ordering: string(rolloutsv1alpha1.FleetOrderingFlat),
+		ordering: string(rolloutsv1alpha1.OrderingFlat),
 		soak:     "3s",
 	})
 	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
@@ -508,8 +606,8 @@ func flatOrderingCanary() {
 }
 
 func suspendPausesUntilCleared() {
-	f := seedFleet("suspend-gate", []xrSpec{{name: "a"}, {name: "b"}})
-	before := snapshotFleet(f)
+	f := seedManaged("suspend-gate", []xrSpec{{name: "a"}, {name: "b"}})
+	before := snapshotManaged(f)
 	applyRollout(f, rolloutSpec{
 		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
 		count:    1,

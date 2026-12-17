@@ -44,8 +44,8 @@ const (
 	CanaryStrategyCount         CanaryStrategy = "Count"
 	CanaryStrategyPercent       CanaryStrategy = "Percent"
 
-	FleetOrderingOwnerTree FleetOrdering = "OwnerTree"
-	FleetOrderingFlat      FleetOrdering = "Flat"
+	OrderingOwnerTree Ordering = "OwnerTree"
+	OrderingFlat      Ordering = "Flat"
 
 	PromotionAutoPromote    PromotionPolicy = "AutoPromote"
 	PromotionManualApproval PromotionPolicy = "ManualApproval"
@@ -96,10 +96,10 @@ type RolloutPhase string
 // +kubebuilder:validation:Enum=LabelSelector;Count;Percent
 type CanaryStrategy string
 
-// FleetOrdering controls whether canary and wave units are individual XRs
-// or ownerReference roots within this CompositionRollout fleet.
+// Ordering controls whether canary and wave units are individual XRs
+// or ownerReference roots within this CompositionRollout's managed Manual XRs.
 // +kubebuilder:validation:Enum=OwnerTree;Flat
-type FleetOrdering string
+type Ordering string
 
 // PromotionPolicy controls post-soak promotion behaviour.
 // +kubebuilder:validation:Enum=AutoPromote;ManualApproval
@@ -188,13 +188,13 @@ type CompositionRolloutSpec struct {
 
 	// Ordering selects canary and wave units. OwnerTree (default) chooses
 	// roots whose ownerReferences do not point at another Manual XR in this
-	// CompositionRollout fleet, and upgrades each root with its dependents.
+	// managed Manual XR set, and upgrades each root with its dependents.
 	// Flat chooses individual XRs (legacy UID-hash canary and alphabetical
-	// waves). OwnerRefs outside this fleet are ignored; those XRs are roots.
+	// waves). OwnerRefs outside this managed set are ignored; those XRs are roots.
 	// +kubebuilder:validation:Enum=OwnerTree;Flat
 	// +kubebuilder:default=OwnerTree
 	// +optional
-	Ordering FleetOrdering `json:"ordering,omitempty"`
+	Ordering Ordering `json:"ordering,omitempty"`
 
 	Canary    CanarySpec    `json:"canary"`
 	Soak      SoakSpec      `json:"soak"`
@@ -289,7 +289,7 @@ type CanarySpec struct {
 	// +optional
 	Count *int32 `json:"count,omitempty"`
 
-	// Percent of the governed fleet, rounded up, minimum 1.
+	// Percent of the managed Manual XRs (or roots under OwnerTree), rounded up, minimum 1.
 	// Used when Strategy=Percent.
 	// +kubebuilder:validation:Minimum=1
 	// +kubebuilder:validation:Maximum=100
@@ -548,7 +548,7 @@ type CompositionRolloutState struct {
 	// +optional
 	TargetRevision RevisionInfo `json:"targetRevision,omitempty"`
 
-	// SourceRevision is the revision the fleet was on when the rollout started.
+	// SourceRevision is the revision the managed XRs were on when the rollout started.
 	// +optional
 	SourceRevision RevisionInfo `json:"sourceRevision,omitempty"`
 
@@ -732,15 +732,15 @@ func (s *CompositionRolloutSpec) AutoStartEnabled() bool {
 	return *s.AutoStart
 }
 
-// FleetOrdering returns the effective fleet ordering (default OwnerTree).
-func (s *CompositionRolloutSpec) FleetOrdering() FleetOrdering {
+// EffectiveOrdering returns the effective ordering (default OwnerTree).
+func (s *CompositionRolloutSpec) EffectiveOrdering() Ordering {
 	switch s.Ordering {
-	case FleetOrderingFlat:
-		return FleetOrderingFlat
-	case FleetOrderingOwnerTree, "":
-		return FleetOrderingOwnerTree
+	case OrderingFlat:
+		return OrderingFlat
+	case OrderingOwnerTree, "":
+		return OrderingOwnerTree
 	default:
-		return FleetOrderingOwnerTree
+		return OrderingOwnerTree
 	}
 }
 

@@ -104,7 +104,7 @@ func TestStartOwnerTreeCanarySelectsPercentOfRoots(t *testing.T) {
 	cr := &rolloutsv1alpha1.CompositionRollout{
 		ObjectMeta: metav1.ObjectMeta{Name: "team"},
 		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
-			Ordering: rolloutsv1alpha1.FleetOrderingOwnerTree,
+			Ordering: rolloutsv1alpha1.OrderingOwnerTree,
 			Canary: rolloutsv1alpha1.CanarySpec{
 				Strategy: rolloutsv1alpha1.CanaryStrategyPercent,
 				Percent:  int32Ptr(20),

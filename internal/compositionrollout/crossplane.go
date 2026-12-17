@@ -95,7 +95,7 @@ func (r *CompositionRolloutReconciler) listXRs(ctx context.Context, cc clusterCl
 	return ul.Items, nil
 }
 
-func fleetSourceRevision(managed []unstructured.Unstructured, revByName map[string]int64) rolloutsv1alpha1.RevisionInfo {
+func managedSourceRevision(managed []unstructured.Unstructured, revByName map[string]int64) rolloutsv1alpha1.RevisionInfo {
 	counts := map[int64]int{}
 	nameForNum := map[int64]string{}
 	for i := range managed {

@@ -76,7 +76,7 @@ func TestWithdrawAndRestoreTriggers(t *testing.T) {
 	ctx := context.Background()
 	step := func() *rolloutsv1alpha1.CompositionRollout {
 		t.Helper()
-		r := fleetReconciler("new", fleetXR("one", "old"))
+		r := testReconciler("new", managedXR("one", "old"))
 		r.Client = cl
 		if _, err := r.Reconcile(ctx, req); err != nil {
 			t.Fatal(err)
@@ -133,7 +133,7 @@ func TestOnlySuccessfulTargetResolutionPrunes(t *testing.T) {
 		{Composition: "db", Phase: rolloutsv1alpha1.PhasePaused},
 		{Composition: "keep", Phase: rolloutsv1alpha1.PhaseSoaking},
 	}
-	r := fleetReconciler("")
+	r := testReconciler("")
 	dyn := r.Dynamic.(*dynamicfake.FakeDynamicClient)
 	dyn.PrependReactor("list", "compositions", func(clienttesting.Action) (bool, runtime.Object, error) {
 		return true, nil, errors.New("discovery failed")

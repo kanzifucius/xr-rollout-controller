@@ -89,7 +89,7 @@ func TestAcknowledgeEmptyRevisionStartDoesNotReTriggerAndCopiesActor(t *testing.
 		TriggerOutcome:     rollout.TriggerOutcomeApplied,
 	}
 	rev := revisionRecord{name: "db-rev-2", revision: 2, revisions: map[string]int64{"db-rev-1": 1, "db-rev-2": 2}}
-	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, trigger, fleetSnapshot{}, rev, rolloutForest{}); err != nil {
+	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, trigger, managedSnapshot{}, rev, rolloutForest{}); err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}
 	if len(state.AcknowledgedTriggers) != 1 {
@@ -135,7 +135,7 @@ func TestActiveRevisionTracksTargetMidRollout(t *testing.T) {
 
 func observedHealth(cr *rolloutsv1alpha1.CompositionRollout, state *rolloutsv1alpha1.CompositionRolloutState, managed []unstructured.Unstructured, revision string) rollout.Input {
 	var in rollout.Input
-	observeFleet(managed, state, revision, cr.Spec.DryRunEnabled()).evaluateHealth(&in, state, &cr.Spec)
+	observeManaged(managed, state, revision, cr.Spec.DryRunEnabled()).evaluateHealth(&in, state, &cr.Spec)
 	return in
 }
 
@@ -254,7 +254,7 @@ func TestPromoteWaveFailureSetsPhaseBeforePauseAndRecordsEvent(t *testing.T) {
 	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "example.org", Version: "v1", Kind: "XDatabase"})
 	u.SetUID(types.UID("uid-a"))
 
-	fleet := observeFleet([]unstructured.Unstructured{u}, state, "rev-2", false)
+	fleet := observeManaged([]unstructured.Unstructured{u}, state, "rev-2", false)
 	if err := r.promoteWave(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, fleet, "rev-2", rolloutForest{}); err != nil {
 		t.Fatalf("promoteWave: %v", err)
 	}
@@ -344,7 +344,7 @@ func TestSourceRevisionRefreshesOnNewCycleAndBreaksTiesDeterministically(t *test
 	b := xrNamed("ns", "b")
 	xp.SetCompositionRevisionRef(&b, "rev-a")
 
-	got := fleetSourceRevision([]unstructured.Unstructured{a, b}, revs)
+	got := managedSourceRevision([]unstructured.Unstructured{a, b}, revs)
 	if got.Name != "rev-a" {
 		t.Fatalf("tie-break = %q, want rev-a", got.Name)
 	}
@@ -365,7 +365,7 @@ func TestSourceRevisionRefreshesOnNewCycleAndBreaksTiesDeterministically(t *test
 		SourceRevision: rolloutsv1alpha1.RevisionInfo{Name: "rev-0", Revision: 0},
 	}
 	out := rollout.Output{Phase: rolloutsv1alpha1.PhaseCanarying, StartRollout: true}
-	fleet := observeFleet([]unstructured.Unstructured{a, b}, state, "rev-3", true)
+	fleet := observeManaged([]unstructured.Unstructured{a, b}, state, "rev-3", true)
 	if err := r.applyTransition(context.Background(), localClients(r), cr, rolloutsv1alpha1.CompositionTarget{Name: "db.example.org"}, state, out, nil, fleet, revisionRecord{name: "rev-3", revision: 3, revisions: revs}, rolloutForest{}); err != nil {
 		t.Fatalf("applyTransition: %v", err)
 	}

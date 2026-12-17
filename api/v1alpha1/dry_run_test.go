@@ -18,22 +18,22 @@ package v1alpha1
 
 import "testing"
 
-func TestFleetOrderingDefault(t *testing.T) {
+func TestOrderingDefault(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
 		name string
 		spec CompositionRolloutSpec
-		want FleetOrdering
+		want Ordering
 	}{
-		{name: "omitted", spec: CompositionRolloutSpec{}, want: FleetOrderingOwnerTree},
-		{name: "flat", spec: CompositionRolloutSpec{Ordering: FleetOrderingFlat}, want: FleetOrderingFlat},
-		{name: "ownerTree", spec: CompositionRolloutSpec{Ordering: FleetOrderingOwnerTree}, want: FleetOrderingOwnerTree},
+		{name: "omitted", spec: CompositionRolloutSpec{}, want: OrderingOwnerTree},
+		{name: "flat", spec: CompositionRolloutSpec{Ordering: OrderingFlat}, want: OrderingFlat},
+		{name: "ownerTree", spec: CompositionRolloutSpec{Ordering: OrderingOwnerTree}, want: OrderingOwnerTree},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if got := tc.spec.FleetOrdering(); got != tc.want {
-				t.Fatalf("FleetOrdering() = %q, want %q", got, tc.want)
+			if got := tc.spec.EffectiveOrdering(); got != tc.want {
+				t.Fatalf("Ordering() = %q, want %q", got, tc.want)
 			}
 		})
 	}

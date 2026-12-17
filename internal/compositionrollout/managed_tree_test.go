@@ -29,7 +29,7 @@ import (
 	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
 
-func TestObserveFleetOwnerTreeSelectsRoots(t *testing.T) {
+func TestObserveManagedOwnerTreeSelectsRoots(t *testing.T) {
 	t.Parallel()
 
 	root := treeManualXR("root", "uid-root", nil)
@@ -45,7 +45,7 @@ func TestObserveFleetOwnerTreeSelectsRoots(t *testing.T) {
 			Selected: []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "root"}},
 		},
 	}
-	fleet := observeFleetOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	fleet := observeManagedOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-a")
 	if fleet.patchedCanary != 0 {
 		t.Fatalf("patchedCanary=%d want 0", fleet.patchedCanary)
 	}
@@ -55,13 +55,13 @@ func TestObserveFleetOwnerTreeSelectsRoots(t *testing.T) {
 
 	xp.SetCompositionRevisionRef(&managed[0], "rev-2")
 	xp.SetCompositionRevisionRef(&managed[1], "rev-2")
-	fleet = observeFleetOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	fleet = observeManagedOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-a")
 	if fleet.patchedCanary != 1 {
 		t.Fatalf("patchedCanary=%d want 1 after tree updated", fleet.patchedCanary)
 	}
 }
 
-func TestObserveFleetOwnerTreePendingRoots(t *testing.T) {
+func TestObserveManagedOwnerTreePendingRoots(t *testing.T) {
 	t.Parallel()
 
 	a := treeManualXR("a", "uid-a", nil)
@@ -69,7 +69,7 @@ func TestObserveFleetOwnerTreePendingRoots(t *testing.T) {
 	managed := []unstructured.Unstructured{a, b}
 	rf := forestFromManaged(managed)
 	state := &rolloutsv1alpha1.CompositionRolloutState{Phase: rolloutsv1alpha1.PhasePromoting}
-	fleet := observeFleetOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	fleet := observeManagedOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-a")
 	if len(fleet.pendingWave) != 2 {
 		t.Fatalf("pendingWave=%d want 2 roots", len(fleet.pendingWave))
 	}
@@ -110,7 +110,7 @@ func TestEvaluateHealthOwnerTreeDryRunCompletesWithoutLiveRefs(t *testing.T) {
 			MaxUnhealthy: 0,
 		},
 	}
-	fleet := observeFleetOrdered(managed, state, "rev-2", true, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	fleet := observeManagedOrdered(managed, state, "rev-2", true, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-a")
 	if state.UpdatedXRs != 0 {
 		t.Fatalf("UpdatedXRs=%d want 0 (live counts only)", state.UpdatedXRs)
 	}
@@ -144,7 +144,7 @@ func TestEvaluateHealthOwnerTreeDependentOnlyUsesSimulation(t *testing.T) {
 		},
 	}
 	spec := &rolloutsv1alpha1.CompositionRolloutSpec{}
-	fleet := observeFleetOrdered(managed, state, "rev-2", true, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	fleet := observeManagedOrdered(managed, state, "rev-2", true, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-a")
 	// Dependent-only branch: empty selected with managed members already current
 	// via dry-run simulation (parents on other compositions would have logged them).
 	state.Canary.Selected = nil

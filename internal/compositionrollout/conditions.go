@@ -125,18 +125,18 @@ func impossiblePhase(ph rolloutsv1alpha1.RolloutPhase) neverPhase {
 	return n
 }
 
-type neverFleetOrdering struct{}
+type neverOrdering struct{}
 
 //nolint:unparam // the result exists only to force exhaustive switch handling
-func impossibleFleetOrdering(o rolloutsv1alpha1.FleetOrdering) neverFleetOrdering {
+func impossibleOrdering(o rolloutsv1alpha1.Ordering) neverOrdering {
 	switch o {
-	case rolloutsv1alpha1.FleetOrderingOwnerTree,
-		rolloutsv1alpha1.FleetOrderingFlat,
+	case rolloutsv1alpha1.OrderingOwnerTree,
+		rolloutsv1alpha1.OrderingFlat,
 		"":
 	default:
-		var n neverFleetOrdering
+		var n neverOrdering
 		return n
 	}
-	var n neverFleetOrdering
+	var n neverOrdering
 	return n
 }

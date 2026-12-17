@@ -85,7 +85,7 @@ func (r *CompositionRolloutReconciler) buildRolloutForest(
 		if err != nil {
 			return rolloutForest{}, fmt.Errorf("list XRs for %s: %w", target.Name, err)
 		}
-		managed, unmanaged := partitionFleet(xrs, target)
+		managed, unmanaged := partitionManaged(xrs, target)
 		out.managedByComposition[target.Name] = managed
 		out.unmanagedByComposition[target.Name] = unmanaged
 		for j := range managed {

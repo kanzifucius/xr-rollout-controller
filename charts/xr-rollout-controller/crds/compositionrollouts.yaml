@@ -210,7 +210,7 @@ spec:
                     x-kubernetes-map-type: atomic
                   percent:
                     description: |-
-                      Percent of the governed fleet, rounded up, minimum 1.
+                      Percent of the managed Manual XRs (or roots under OwnerTree), rounded up, minimum 1.
                       Used when Strategy=Percent.
                     format: int32
                     maximum: 100
@@ -464,9 +464,9 @@ spec:
                 description: |-
                   Ordering selects canary and wave units. OwnerTree (default) chooses
                   roots whose ownerReferences do not point at another Manual XR in this
-                  CompositionRollout fleet, and upgrades each root with its dependents.
+                  managed Manual XR set, and upgrades each root with its dependents.
                   Flat chooses individual XRs (legacy UID-hash canary and alphabetical
-                  waves). OwnerRefs outside this fleet are ignored; those XRs are roots.
+                  waves). OwnerRefs outside this managed set are ignored; those XRs are roots.
                 type: string
               promotion:
                 description: PromotionSpec maps environment names to post-soak behaviour.
@@ -1066,8 +1066,8 @@ spec:
                       format: date-time
                       type: string
                     sourceRevision:
-                      description: SourceRevision is the revision the fleet was on
-                        when the rollout started.
+                      description: SourceRevision is the revision the managed XRs
+                        were on when the rollout started.
                       properties:
                         name:
                           type: string

@@ -95,13 +95,13 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 	clearCompositionUnavailable(state)
 
 	activeRev := activeRevision(state, latest.name)
-	managed, unmanaged := partitionFleet(xrs, target)
+	managed, unmanaged := partitionManaged(xrs, target)
 	state.TotalXRs = int32(len(managed)) + unmanaged
 	state.UnmanagedXRs = unmanaged
-	fleet := observeFleetOrdered(managed, state, activeRev, cr.Spec.DryRunEnabled(), cr.Spec.FleetOrdering(), forest, target.Name)
+	fleet := observeManagedOrdered(managed, state, activeRev, cr.Spec.DryRunEnabled(), cr.Spec.EffectiveOrdering(), forest, target.Name)
 
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
-	logger.V(1).Info("listed XR fleet",
+	logger.V(1).Info("listed managed XRs",
 		"gvk", gvk.String(),
 		"listedXRs", len(xrs),
 		"managedXRs", len(managed),
@@ -109,7 +109,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		"updatedXRs", state.UpdatedXRs,
 		"pendingXRs", len(managed)-int(state.UpdatedXRs),
 		"canaryXRs", len(state.Canary.Selected),
-		"ordering", string(cr.Spec.FleetOrdering()),
+		"ordering", string(cr.Spec.EffectiveOrdering()),
 	)
 
 	if r.reconcileCanaryShrink(ctx, cc, cr, target, state, fleet.byKey, gvk) {
@@ -162,7 +162,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	state *rolloutsv1alpha1.CompositionRolloutState,
 	out rollout.Output,
 	trigger *rolloutsv1alpha1.RolloutTrigger,
-	fleet fleetSnapshot,
+	fleet managedSnapshot,
 	latest revisionRecord,
 	forest rolloutForest,
 ) error {
@@ -180,7 +180,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	if out.PauseReason != nil {
 		r.pauseComposition(cc, cr, target.Name, state, out.PauseReason.Reason, out.PauseReason.Message)
 		if prevPhase != rolloutsv1alpha1.PhasePaused {
-			logger.Info("rollout paused", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+			logger.Info("rollout paused", append([]any{"from", string(prevPhase)}, managedLogValues(state, pendingCount)...)...)
 			loggedTransition = true
 		}
 	} else {
@@ -197,14 +197,14 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	if out.MarkAborted {
 		state.AbortedRevision = state.TargetRevision.Name
 		cc.recorder.Eventf(cr, "Normal", "RolloutAborted", "composition %s rollout aborted", target.Name)
-		logger.Info("rollout aborted", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+		logger.Info("rollout aborted", append([]any{"from", string(prevPhase)}, managedLogValues(state, pendingCount)...)...)
 		loggedTransition = true
 	}
 	if out.MarkCompleted {
 		now := metav1.Now()
 		state.CompletedAt = &now
 		cc.recorder.Eventf(cr, "Normal", "RolloutCompleted", "composition %s rollout completed", target.Name)
-		logger.Info("rollout completed", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+		logger.Info("rollout completed", append([]any{"from", string(prevPhase)}, managedLogValues(state, pendingCount)...)...)
 		loggedTransition = true
 	}
 	if dryCompleted {
@@ -215,18 +215,18 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		state.DryRun.CompletedAt = &now
 		state.DryRun.Active = true
 		state.DryRun.Promotion = cr.Spec.Promotion.PromotionPolicyFor(cc.environment)
-		logger.Info("dry run completed", fleetLogValues(state, pendingCount)...)
+		logger.Info("dry run completed", managedLogValues(state, pendingCount)...)
 		loggedTransition = true
 	}
 	if out.Supersede {
 		cc.recorder.Eventf(cr, "Normal", "RolloutSuperseded", "composition %s superseded by newer revision", target.Name)
-		logger.Info("rollout superseded", append([]any{"from", string(prevPhase)}, fleetLogValues(state, pendingCount)...)...)
+		logger.Info("rollout superseded", append([]any{"from", string(prevPhase)}, managedLogValues(state, pendingCount)...)...)
 		loggedTransition = true
 	}
 
 	if out.StartRollout {
 		state.TargetRevision = rolloutsv1alpha1.RevisionInfo{Name: latest.name, Revision: latest.revision}
-		state.SourceRevision = fleetSourceRevision(managed, latest.revisions)
+		state.SourceRevision = managedSourceRevision(managed, latest.revisions)
 		now := metav1.Now()
 		state.StartedAt = &now
 		state.CompletedAt = nil
@@ -254,7 +254,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		logger.Info("rollout started", append([]any{
 			"from", string(prevPhase),
 			"upgradeCandidates", pendingCount,
-		}, fleetLogValues(state, pendingCount)...)...)
+		}, managedLogValues(state, pendingCount)...)...)
 		loggedTransition = true
 	}
 
@@ -268,7 +268,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		logger.Info("soak started", append([]any{
 			"from", string(prevPhase),
 			"soakEndsAt", soakEnd.Format(time.RFC3339),
-		}, fleetLogValues(state, pendingCount)...)...)
+		}, managedLogValues(state, pendingCount)...)...)
 		loggedTransition = true
 	}
 
@@ -279,12 +279,12 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		logger.Info("promotion started", append([]any{
 			"from", string(prevPhase),
 			"remainderXRs", len(remainder),
-		}, fleetLogValues(state, pendingCount)...)...)
+		}, managedLogValues(state, pendingCount)...)...)
 		loggedTransition = true
 	}
 
 	if prevPhase != state.Phase && !loggedTransition {
-		logger.Info("phase changed", append([]any{"from", string(prevPhase), "to", string(state.Phase)}, fleetLogValues(state, pendingCount)...)...)
+		logger.Info("phase changed", append([]any{"from", string(prevPhase), "to", string(state.Phase)}, managedLogValues(state, pendingCount)...)...)
 	}
 
 	if out.AcknowledgeTrigger && trigger != nil {
@@ -323,7 +323,7 @@ func ptrTime(t metav1.Time) *metav1.Time {
 	return &t
 }
 
-func partitionFleet(
+func partitionManaged(
 	all []unstructured.Unstructured,
 	target rolloutsv1alpha1.CompositionTarget,
 ) (managed []unstructured.Unstructured, unmanaged int32) {
@@ -357,7 +357,7 @@ func (r *CompositionRolloutReconciler) startCanaries(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	target rolloutsv1alpha1.CompositionTarget,
 	state *rolloutsv1alpha1.CompositionRolloutState,
-	fleet fleetSnapshot,
+	fleet managedSnapshot,
 	forest rolloutForest,
 ) error {
 	managed := fleet.managed
@@ -374,8 +374,8 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		}
 		return out
 	}
-	switch cr.Spec.FleetOrdering() {
-	case rolloutsv1alpha1.FleetOrderingOwnerTree:
+	switch cr.Spec.EffectiveOrdering() {
+	case rolloutsv1alpha1.OrderingOwnerTree:
 		candidates = forest.forest.RootsForComposition(target.Name)
 		if len(candidates) == 0 && len(managed) > 0 {
 			inForest := false
@@ -390,10 +390,10 @@ func (r *CompositionRolloutReconciler) startCanaries(
 				candidates = flatCandidates()
 			}
 		}
-	case rolloutsv1alpha1.FleetOrderingFlat:
+	case rolloutsv1alpha1.OrderingFlat:
 		candidates = flatCandidates()
 	default:
-		_ = impossibleFleetOrdering(cr.Spec.FleetOrdering())
+		_ = impossibleOrdering(cr.Spec.EffectiveOrdering())
 		candidates = flatCandidates()
 	}
 
@@ -424,11 +424,11 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		// in the fleet forest (parents live on other compositions). Skip
 		// CanarySetEmpty and wait for parent trees. An empty LabelSelector
 		// match against real roots still pauses.
-		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree &&
+		if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree &&
 			len(candidates) == 0 && len(managed) > 0 {
 			state.Canary = rolloutsv1alpha1.CanaryStatus{}
 			rolloutLogger(ctx, cc, cr, target.Name).Info("canary skipped: dependent-only composition",
-				"fleetXRs", len(managed),
+				"managedXRs", len(managed),
 				"targetRevision", state.TargetRevision.Name,
 			)
 			return nil
@@ -443,15 +443,15 @@ func (r *CompositionRolloutReconciler) startCanaries(
 	}
 	state.Canary = rolloutsv1alpha1.CanaryStatus{Selected: refs}
 	unit := "canaries"
-	if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+	if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 		unit = "canary roots"
 	}
 	cc.recorder.Eventf(cr, "Normal", "CanarySelected", "composition %s selected %d %s", target.Name, len(refs), unit)
 	rolloutLogger(ctx, cc, cr, target.Name).Info("canary selected",
 		"strategy", string(cr.Spec.Canary.Strategy),
-		"ordering", string(cr.Spec.FleetOrdering()),
+		"ordering", string(cr.Spec.EffectiveOrdering()),
 		"canaryXRs", len(refs),
-		"fleetXRs", len(managed),
+		"managedXRs", len(managed),
 		"targetRevision", state.TargetRevision.Name,
 		"selected", refsLog(refs),
 	)
@@ -473,7 +473,7 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 	var failedRefs []string
 	for _, ref := range state.Canary.Selected {
 		members := []rollout.Candidate{{Namespace: ref.Namespace, Name: ref.Name}}
-		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+		if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 			node, ok := forest.forest.FindByRef(ref.Namespace, ref.Name)
 			if ok {
 				members = forest.forest.Expand(node.Candidate)
@@ -485,7 +485,7 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 			u := managed[key]
 			memberRev := revName
 			memberComp := target.Name
-			if u == nil && cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+			if u == nil && cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 				u = forest.byKey[key]
 				if comp, ok := forest.compByKey[key]; ok {
 					memberComp = comp
@@ -499,7 +499,7 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 			if u == nil {
 				continue
 			}
-			if memberComp != target.Name && cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+			if memberComp != target.Name && cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 				// Cross-composition dependent: patch against that composition's
 				// revision stream, recorded on the parent composition's dry-run log.
 			} else if memberComp != target.Name {
@@ -547,7 +547,7 @@ func (r *CompositionRolloutReconciler) pausePatchBatch(
 	r.pauseComposition(cc, cr, name, state, pauseReasonForPatch(err), msg)
 	rolloutLogger(ctx, cc, cr, name).Info("rollout paused", append([]any{
 		"from", string(state.PhaseBeforePause), "failedXRs", len(failedRefs),
-	}, fleetLogValues(state, 0)...)...)
+	}, managedLogValues(state, 0)...)...)
 }
 
 func (r *CompositionRolloutReconciler) promoteWave(
@@ -556,7 +556,7 @@ func (r *CompositionRolloutReconciler) promoteWave(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	target rolloutsv1alpha1.CompositionTarget,
 	state *rolloutsv1alpha1.CompositionRolloutState,
-	fleet fleetSnapshot,
+	fleet managedSnapshot,
 	revName string,
 	forest rolloutForest,
 ) error {
@@ -580,7 +580,7 @@ func (r *CompositionRolloutReconciler) promoteWave(
 	for i := range wave {
 		c := wave[i]
 		members := []rollout.Candidate{c}
-		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+		if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 			node, ok := forest.forest.FindByRef(c.Namespace, c.Name)
 			if ok {
 				members = forest.forest.Expand(node.Candidate)
@@ -593,7 +593,7 @@ func (r *CompositionRolloutReconciler) promoteWave(
 			u := fleet.byKey[key]
 			comp := target.Name
 			memberRev := revName
-			if u == nil && cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+			if u == nil && cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 				u = forest.byKey[key]
 				if name, ok := forest.compByKey[key]; ok {
 					comp = name
@@ -688,8 +688,8 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		"waveSize", len(wave),
 		"remainingPending", len(fleet.pendingWave) - len(wave),
 		"waveEndsAt", end.Format(time.RFC3339),
-		"ordering", string(cr.Spec.FleetOrdering()),
-	}, fleetLogValues(state, len(fleet.pendingWave)-len(wave))...)...)
+		"ordering", string(cr.Spec.EffectiveOrdering()),
+	}, managedLogValues(state, len(fleet.pendingWave)-len(wave))...)...)
 	return nil
 }
 

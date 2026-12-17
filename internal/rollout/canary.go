@@ -24,7 +24,7 @@ import (
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
 )
 
-// Candidate identifies one XR in the governed fleet.
+// Candidate identifies one managed Manual XR.
 type Candidate struct {
 	Namespace string
 	Name      string

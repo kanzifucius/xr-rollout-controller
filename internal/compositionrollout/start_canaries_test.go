@@ -40,7 +40,7 @@ func TestStartCanariesOwnerTreeEmptySelectorPauses(t *testing.T) {
 		Phase:          rolloutsv1alpha1.PhaseCanarying,
 		TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "rev-2", Revision: 2},
 	}
-	fleet := observeFleetOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	fleet := observeManagedOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-a")
 
 	r := &CompositionRolloutReconciler{}
 	rec := record.NewFakeRecorder(4)
@@ -48,7 +48,7 @@ func TestStartCanariesOwnerTreeEmptySelectorPauses(t *testing.T) {
 	cr := &rolloutsv1alpha1.CompositionRollout{
 		ObjectMeta: metav1.ObjectMeta{Name: "team"},
 		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
-			Ordering: rolloutsv1alpha1.FleetOrderingOwnerTree,
+			Ordering: rolloutsv1alpha1.OrderingOwnerTree,
 			Canary: rolloutsv1alpha1.CanarySpec{
 				Strategy: rolloutsv1alpha1.CanaryStrategyLabelSelector,
 				LabelSelector: &metav1.LabelSelector{
@@ -90,7 +90,7 @@ func TestStartCanariesOwnerTreeDependentOnlySkips(t *testing.T) {
 		Phase:          rolloutsv1alpha1.PhaseCanarying,
 		TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "rev-2", Revision: 2},
 	}
-	fleet := observeFleetOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-b")
+	fleet := observeManagedOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-b")
 
 	r := &CompositionRolloutReconciler{}
 	rec := record.NewFakeRecorder(4)
@@ -99,7 +99,7 @@ func TestStartCanariesOwnerTreeDependentOnlySkips(t *testing.T) {
 	cr := &rolloutsv1alpha1.CompositionRollout{
 		ObjectMeta: metav1.ObjectMeta{Name: "team"},
 		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
-			Ordering: rolloutsv1alpha1.FleetOrderingOwnerTree,
+			Ordering: rolloutsv1alpha1.OrderingOwnerTree,
 			Canary: rolloutsv1alpha1.CanarySpec{
 				Strategy: rolloutsv1alpha1.CanaryStrategyCount,
 				Count:    &count,

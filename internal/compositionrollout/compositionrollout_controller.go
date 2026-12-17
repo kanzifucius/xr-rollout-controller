@@ -138,7 +138,7 @@ func (r *CompositionRolloutReconciler) reconcile(ctx context.Context, cc cluster
 	}
 
 	minRequeue := periodicRequeue
-	if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree {
+	if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 		forest, err := r.buildRolloutForest(ctx, cc, cr, targets)
 		if err != nil {
 			if credentialDenied(err) {

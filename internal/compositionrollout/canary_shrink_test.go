@@ -40,7 +40,7 @@ func TestShrinkCanarySelected(t *testing.T) {
 		{Namespace: "payments", Name: "b"},
 		{Namespace: "payments", Name: "c"},
 	}
-	index := observeFleet(managed, &rolloutsv1alpha1.CompositionRolloutState{}, "rev-2", false).byKey
+	index := observeManaged(managed, &rolloutsv1alpha1.CompositionRolloutState{}, "rev-2", false).byKey
 	kept, removed := shrinkCanarySelected(selected, index)
 	if len(kept) != 2 || kept[0].Name != "a" || kept[1].Name != "c" {
 		t.Fatalf("kept = %#v", kept)
@@ -73,7 +73,7 @@ func TestReconcileCanaryShrinkPartial(t *testing.T) {
 	}
 	managed := []unstructured.Unstructured{*xrObj("ns", "keep")}
 	gvk := schema.GroupVersionKind{Group: "example.org", Version: "v1alpha1", Kind: "XDB"}
-	index := observeFleet(managed, state, "rev-2", false).byKey
+	index := observeManaged(managed, state, "rev-2", false).byKey
 	if r.reconcileCanaryShrink(context.Background(), cc, cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb"}, state, index, gvk) {
 		t.Fatal("expected continue after partial shrink")
 	}
@@ -161,7 +161,7 @@ func TestEvaluateCanaryPatchStateAfterShrink(t *testing.T) {
 	setReadySynced(alive, true, true)
 
 	managed := []unstructured.Unstructured{*alive}
-	index := observeFleet(managed, state, "rev-2", false).byKey
+	index := observeManaged(managed, state, "rev-2", false).byKey
 	kept, _ := shrinkCanarySelected(state.Canary.Selected, index)
 	state.Canary.Selected = kept
 

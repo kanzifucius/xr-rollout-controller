@@ -10,7 +10,7 @@ XRs are in scope when `spec.crossplane.compositionRef.name` matches a governed c
 
 | Field | Role |
 |-------|------|
-| `compositions` | Composition names to govern. Optional when `apiGroups` is set. Optional [`xrSelector`](#which-xrs-a-composition-governs) narrows the fleet. |
+| `compositions` | Composition names to govern. Optional when `apiGroups` is set. Optional [`xrSelector`](#which-xrs-a-composition-governs) narrows the managed XRs. |
 | `apiGroups` | XR API groups used to discover Compositions by `compositeTypeRef`. See [API groups](#api-groups). |
 | `cluster` | Logical cluster and the promotion key. Required in hub mode. Empty in local mode. |
 | `kubeconfigSecretRef` | Hub mode only. Secret that holds the kubeconfig. `name` is required when the ref is set. `namespace` defaults to the controller namespace. Unset means the Secret name is `cluster`. |
@@ -18,7 +18,7 @@ XRs are in scope when `spec.crossplane.compositionRef.name` matches a governed c
 | `dryRun` | When `true`, simulate the rollout and do not write XRs. Default `false`. See [Dry run](dry-run.md). |
 | `autoStart` | Start a rollout when a newer revision appears. Default `true`. |
 | `onNewRevision` | `Restart` (default) abandons the current target for a newer revision. `Queue` finishes the current rollout first. |
-| `ordering` | `OwnerTree` (default) selects canary and wave **roots** across the whole object from `ownerReferences` within this fleet (`status.ownerTree`). `Flat` selects individual XRs per composition. See [Fleet ordering](canary.md#fleet-ordering). |
+| `ordering` | `OwnerTree` (default) selects canary and wave **roots** across the whole object from `ownerReferences` within this managed set (`status.ownerTree`). `Flat` selects individual XRs per composition. See [Fleet ordering](canary.md#managed-set-ordering). |
 | `canary` | How the first subset is chosen. See [Canary, soak, and waves](canary.md). |
 | `soak` | How long canaries must stay healthy. |
 | `promotion` | Per-environment policy after soak. See [Environment gate](environment.md). |
@@ -80,7 +80,7 @@ That keeps Manual `platformdb.example.org` XRs in `payments-prod` with `team=pay
 
 ### Fleet and canary together
 
-`canary.labelSelector` does not change the fleet. It chooses the canary set, and only when `canary.strategy` is `LabelSelector`. The strategy is documented in [LabelSelector strategy](canary.md#labelselector-strategy).
+`canary.labelSelector` does not change the managed set. It chooses the canary set, and only when `canary.strategy` is `LabelSelector`. The strategy is documented in [LabelSelector strategy](canary.md#labelselector-strategy).
 
 ```yaml
 apiVersion: xp.kanzifucius.io/v1alpha1
