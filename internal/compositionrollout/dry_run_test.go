@@ -83,7 +83,7 @@ func TestPatchCanariesDryRunLeavesTheXRUntouched(t *testing.T) {
 	cr.Name = "team-payments"
 	cr.Spec.DryRun = &on
 	state := &rolloutsv1alpha1.CompositionRolloutState{
-		Canary: rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "payments", Name: "orders"}}},
+		Canary: &rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "payments", Name: "orders"}}},
 		DryRun: &rolloutsv1alpha1.DryRunStatus{Active: true},
 	}
 	xr := &unstructured.Unstructured{Object: map[string]interface{}{
@@ -145,7 +145,7 @@ func TestEvaluateCanaryPatchStateTreatsSimulationAsPatched(t *testing.T) {
 	cr.Spec.DryRun = &on
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhaseCanarying,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{{Namespace: "payments", Name: "a"}},
 		},
 		DryRun: &rolloutsv1alpha1.DryRunStatus{
@@ -207,7 +207,7 @@ func TestSettleDryRunResetDoesNotKeepTheCanary(t *testing.T) {
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase:                rolloutsv1alpha1.PhaseSoaking,
 		TargetRevision:       rolloutsv1alpha1.RevisionInfo{Name: "rev-1", Revision: 2},
-		Canary:               rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Name: "a"}}},
+		Canary:               &rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Name: "a"}}},
 		AbortedRevision:      "rev-0",
 		AcknowledgedTriggers: []rolloutsv1alpha1.AcknowledgedTrigger{ack},
 		DryRun: &rolloutsv1alpha1.DryRunStatus{
@@ -220,7 +220,7 @@ func TestSettleDryRunResetDoesNotKeepTheCanary(t *testing.T) {
 	if skip := settleDryRun("dev", cr, state); !skip {
 		t.Fatal("clearing dry run must skip Transition")
 	}
-	if state.Phase != rolloutsv1alpha1.PhaseIdle || state.DryRun != nil || len(state.Canary.Selected) != 0 {
+	if state.Phase != rolloutsv1alpha1.PhaseIdle || state.DryRun != nil || len(state.CanarySelected()) != 0 {
 		t.Fatalf("reset state = %#v", state)
 	}
 	if state.TargetRevision.Name != "" || state.CompletedAt != nil {

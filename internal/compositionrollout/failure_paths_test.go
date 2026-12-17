@@ -148,7 +148,7 @@ func TestEvaluateCanaryPatchStateCountsHealthyDirectlyAndRespectsMaxUnhealthy(t 
 	}
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhaseCanarying,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{
 				{Namespace: "ns", Name: "a"},
 				{Namespace: "ns", Name: "b"},
@@ -168,8 +168,8 @@ func TestEvaluateCanaryPatchStateCountsHealthyDirectlyAndRespectsMaxUnhealthy(t 
 	if in.CanaryAllPatched || in.CanaryFailed {
 		t.Fatalf("got allPatched=%v failed=%v, want false, false (within MaxUnhealthy=1)", in.CanaryAllPatched, in.CanaryFailed)
 	}
-	if state.Canary.Healthy != 1 || state.Canary.Unhealthy != 1 {
-		t.Fatalf("canary counts = (%d healthy, %d unhealthy), want (1, 1)", state.Canary.Healthy, state.Canary.Unhealthy)
+	if state.EnsureCanary().Healthy != 1 || state.EnsureCanary().Unhealthy != 1 {
+		t.Fatalf("canary counts = (%d healthy, %d unhealthy), want (1, 1)", state.EnsureCanary().Healthy, state.EnsureCanary().Unhealthy)
 	}
 
 	cr.Spec.Soak.MaxUnhealthy = 0
@@ -194,7 +194,7 @@ func TestEvaluateHealthSoakDetectsMidWindowFlapAndIgnoresPendingInWaves(t *testi
 	soakState := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase:      rolloutsv1alpha1.PhaseSoaking,
 		SoakEndsAt: &soakEnds,
-		Canary:     rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "c1"}}},
+		Canary:     &rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "c1"}}},
 	}
 	c1 := xrNamed("ns", "c1")
 	xp.SetCompositionRevisionRef(&c1, "rev-2")
@@ -209,7 +209,7 @@ func TestEvaluateHealthSoakDetectsMidWindowFlapAndIgnoresPendingInWaves(t *testi
 	waveEnds := metav1.NewTime(now.Add(2 * time.Minute))
 	waveState := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhasePromoting,
-		Wave:  rolloutsv1alpha1.WaveStatus{Current: 1, Total: 2, WaveEndsAt: &waveEnds},
+		Wave:  &rolloutsv1alpha1.WaveStatus{Current: 1, Total: 2, WaveEndsAt: &waveEnds},
 	}
 	updatedXR := xrNamed("ns", "u1")
 	xp.SetCompositionRevisionRef(&updatedXR, "rev-2")

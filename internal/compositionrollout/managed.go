@@ -87,14 +87,15 @@ func observeManagedFlat(
 	managed []unstructured.Unstructured, state *rolloutsv1alpha1.CompositionRolloutState, revision string, dryRun bool,
 ) managedSnapshot {
 	f := managedSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
-	canaries := make(map[string]bool, len(state.Canary.Selected))
-	for _, ref := range state.Canary.Selected {
+	canary := state.EnsureCanary()
+	canaries := make(map[string]bool, len(canary.Selected))
+	for _, ref := range canary.Selected {
 		canaries[rolloutsv1alpha1.XRKey(ref.Namespace, ref.Name)] = true
 	}
 	simulated := simulatedKeys(state, revision, dryRun)
 
 	state.HealthyXRs, state.UpdatedXRs = 0, 0
-	state.Canary.Healthy, state.Canary.Unhealthy = 0, 0
+	canary.Healthy, canary.Unhealthy = 0, 0
 	for i := range managed {
 		u := &managed[i]
 		key := rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())
@@ -114,9 +115,9 @@ func observeManagedFlat(
 				f.patchedCanary++
 			}
 			if healthy {
-				state.Canary.Healthy++
+				canary.Healthy++
 			} else {
-				state.Canary.Unhealthy++
+				canary.Unhealthy++
 			}
 			if state.Phase == rolloutsv1alpha1.PhaseSoaking {
 				f.canaryItems = append(f.canaryItems, item)
@@ -140,11 +141,12 @@ func observeManagedOwnerTree(
 	composition string,
 ) managedSnapshot {
 	f := managedSnapshot{managed: managed, byKey: make(xrIndex, len(managed))}
+	canary := state.EnsureCanary()
 	simulated := simulatedKeys(state, revision, dryRun)
 	updatedKeys := make(map[string]bool, len(managed))
 
 	state.HealthyXRs, state.UpdatedXRs = 0, 0
-	state.Canary.Healthy, state.Canary.Unhealthy = 0, 0
+	canary.Healthy, canary.Unhealthy = 0, 0
 	for i := range managed {
 		u := &managed[i]
 		key := rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())
@@ -164,7 +166,7 @@ func observeManagedOwnerTree(
 		}
 	}
 
-	canaryRoots := resolveCanaryRoots(state.Canary.Selected, f.byKey, rf)
+	canaryRoots := resolveCanaryRoots(canary.Selected, f.byKey, rf)
 	for _, root := range canaryRoots {
 		observeOwnerTreeCanary(&f, state, rf, composition, root, updatedKeys)
 	}
@@ -248,10 +250,11 @@ func observeOwnerTreeCanary(
 		f.patchedCanary++
 	}
 	agg := rollout.AggregateHealth(treeHealthItems(fullTree(rf, root, sameComp), f.byKey, rf.byKey))
+	canary := state.EnsureCanary()
 	if agg.ReadyTrue && agg.SyncedTrue {
-		state.Canary.Healthy++
+		canary.Healthy++
 	} else {
-		state.Canary.Unhealthy++
+		canary.Unhealthy++
 	}
 	if state.Phase == rolloutsv1alpha1.PhaseSoaking {
 		f.canaryItems = append(f.canaryItems, agg)
@@ -315,9 +318,10 @@ func healthItemForXR(u *unstructured.Unstructured) rollout.HealthItem {
 // count against the number of patches required to enter soak.
 func (f managedSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alpha1.CompositionRolloutState, spec *rolloutsv1alpha1.CompositionRolloutSpec) {
 	now := time.Now()
-	if n := len(state.Canary.Selected); n > 0 {
+	canary := state.EnsureCanary()
+	if n := len(canary.Selected); n > 0 {
 		in.CanaryAllPatched = f.patchedCanary == n
-		in.CanaryFailed = state.Phase == rolloutsv1alpha1.PhaseCanarying && state.Canary.Unhealthy > spec.Soak.MaxUnhealthy
+		in.CanaryFailed = state.Phase == rolloutsv1alpha1.PhaseCanarying && canary.Unhealthy > spec.Soak.MaxUnhealthy
 		if !in.CanaryAllPatched && state.StartedAt != nil {
 			timeout := 30 * time.Minute
 			if spec.Soak.StabilisationTimeout != nil {
@@ -337,9 +341,9 @@ func (f managedSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alph
 			}
 		} else {
 			start := end.Time.Add(-spec.Soak.Duration.Duration)
-			state.Canary.Healthy, state.Canary.Unhealthy, in.SoakFailed = rollout.EvaluateSoak(f.canaryItems, start, spec.Soak.MaxUnhealthy)
+			canary.Healthy, canary.Unhealthy, in.SoakFailed = rollout.EvaluateSoak(f.canaryItems, start, spec.Soak.MaxUnhealthy)
 			if !now.Before(end.Time) {
-				in.SoakFailed = int32(len(f.canaryItems))-state.Canary.Healthy > spec.Soak.MaxUnhealthy
+				in.SoakFailed = int32(len(f.canaryItems))-canary.Healthy > spec.Soak.MaxUnhealthy
 				in.SoakPassed = !in.SoakFailed
 			}
 		}
@@ -359,7 +363,8 @@ func (f managedSnapshot) evaluateHealth(in *rollout.Input, state *rolloutsv1alph
 			allUpdated = true
 		}
 	}
-	if end := state.Wave.WaveEndsAt; end != nil {
+	wave := state.EnsureWave()
+	if end := wave.WaveEndsAt; end != nil {
 		start := end.Time.Add(-spec.Waves.WaveSoak.Duration)
 		healthy, _, failed := rollout.EvaluateSoak(f.waveItems, start, spec.Waves.MaxUnhealthy)
 		elapsed := !now.Before(end.Time)

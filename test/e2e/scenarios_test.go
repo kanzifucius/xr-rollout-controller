@@ -125,7 +125,7 @@ func canaryStableAcrossRestart(scenario string, spec rolloutSpec, want int) {
 	f := seedManaged(scenario, []xrSpec{{name: "a"}, {name: "b"}, {name: "c"}, {name: "d"}})
 	applyRollout(f, spec)
 	st := waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
-		return st.Phase == rolloutsv1alpha1.PhaseSoaking && len(st.Canary.Selected) == want
+		return st.Phase == rolloutsv1alpha1.PhaseSoaking && len(st.CanarySelected()) == want
 	})
 	frozen := selectedKeys(st)
 	restartController()
@@ -192,7 +192,7 @@ func prodAwaitsApproval() {
 		prod:     string(rolloutsv1alpha1.PromotionManualApproval),
 	})
 	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
-	Expect(st.Canary.Selected).To(HaveLen(1))
+	Expect(st.CanarySelected()).To(HaveLen(1))
 	for _, name := range f.xrs {
 		key := f.ns + "/" + name
 		if contains(selectedKeys(st), key) {
@@ -380,7 +380,7 @@ func dryRunAutoPromotes() {
 	Expect(st.CompletedAt).To(BeNil())
 	Expect(st.DryRun.Active).To(BeTrue())
 	Expect(st.DryRun.Promotion).To(Equal(rolloutsv1alpha1.PromotionAutoPromote))
-	Expect(st.Canary.Selected).To(HaveLen(1))
+	Expect(st.CanarySelected()).To(HaveLen(1))
 	Expect(st.DryRun.WouldUpdate).To(HaveLen(len(f.xrs)))
 	canaries := 0
 	for _, item := range st.DryRun.WouldUpdate {
@@ -411,7 +411,7 @@ func dryRunAwaitsApproval() {
 	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
 	Expect(st.DryRun).NotTo(BeNil())
 	Expect(st.DryRun.Promotion).To(Equal(rolloutsv1alpha1.PromotionManualApproval))
-	Expect(st.Canary.Selected).To(HaveLen(1))
+	Expect(st.CanarySelected()).To(HaveLen(1))
 	Expect(st.DryRun.WouldUpdate).NotTo(BeEmpty())
 	for _, name := range f.xrs {
 		assertUnchangedXR(f, name, before)
@@ -472,8 +472,8 @@ func ownerTreeCanaryUpdatesTree() {
 			st.Phase == rolloutsv1alpha1.PhaseIdle ||
 			st.Phase == rolloutsv1alpha1.PhaseCompleted
 	})
-	Expect(st.Canary.Selected).To(HaveLen(1))
-	canary := st.Canary.Selected[0].Name
+	Expect(st.CanarySelected()).To(HaveLen(1))
+	canary := st.CanarySelected()[0].Name
 	Expect(canary).To(BeElementOf("root", "other"))
 	if canary == "root" {
 		assertRevisionWrite(f, "root", f.target, before)
@@ -505,20 +505,20 @@ func ownerTreeStatusFreezesRoots() {
 		dev:      string(rolloutsv1alpha1.PromotionManualApproval),
 	})
 	ot := waitOwnerTree(f, 3*time.Minute, func(ot *rolloutsv1alpha1.OwnerTreeStatus) bool {
-		return ot != nil && len(ot.Canary.Selected) == 1 &&
+		return ot != nil && len(ot.CanarySelected()) == 1 &&
 			(ot.Phase == rolloutsv1alpha1.PhaseCanarying ||
 				ot.Phase == rolloutsv1alpha1.PhaseSoaking ||
 				ot.Phase == rolloutsv1alpha1.PhaseAwaitingApproval)
 	})
-	Expect(ot.Canary.Selected).To(HaveLen(1))
-	rootName := ot.Canary.Selected[0].Name
+	Expect(ot.CanarySelected()).To(HaveLen(1))
+	rootName := ot.CanarySelected()[0].Name
 	Expect(rootName).To(BeElementOf("root", "lonely"))
 	Expect(rootName).NotTo(Equal("child"))
 
 	st := waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
-		return len(st.Canary.Selected) == 1
+		return len(st.CanarySelected()) == 1
 	})
-	Expect(st.Canary.Selected[0].Name).To(Equal(rootName))
+	Expect(st.CanarySelected()[0].Name).To(Equal(rootName))
 
 	if rootName == "root" {
 		assertRevisionWrite(f, "root", f.target, before)
@@ -552,10 +552,10 @@ func ownerTreePercentCanaryRootTree() {
 		batchSize: "50%",
 	})
 	ot := waitOwnerTree(f, 3*time.Minute, func(ot *rolloutsv1alpha1.OwnerTreeStatus) bool {
-		return ot != nil && len(ot.Canary.Selected) == 1
+		return ot != nil && len(ot.CanarySelected()) == 1
 	})
-	Expect(ot.Canary.Selected).To(HaveLen(1))
-	canary := ot.Canary.Selected[0].Name
+	Expect(ot.CanarySelected()).To(HaveLen(1))
+	canary := ot.CanarySelected()[0].Name
 	Expect(canary).To(BeElementOf("r0", "r1", "r2", "r3", "r4"))
 	Expect(canary).NotTo(Equal("c0"))
 

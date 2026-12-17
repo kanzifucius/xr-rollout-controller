@@ -161,7 +161,7 @@ func TestPromotionCompletesFromLiveManaged(t *testing.T) {
 			}
 			wantUpdates := 1
 			if tc.shrunk {
-				if state.Wave.Current != 1 || state.Wave.Total != 3 || state.Wave.WaveEndsAt == nil {
+				if state.EnsureWave().Current != 1 || state.EnsureWave().Total != 3 || state.EnsureWave().WaveEndsAt == nil {
 					t.Fatalf("initial wave = %#v", state.Wave)
 				}
 				wantUpdates++
@@ -170,10 +170,10 @@ func TestPromotionCompletesFromLiveManaged(t *testing.T) {
 				if state.Phase != rolloutsv1alpha1.PhasePromoting || state.CompletedAt != nil || (tc.dry && state.DryRun.CompletedAt != nil) {
 					t.Fatalf("completed before final wave soak: %#v", state)
 				}
-				state.Wave.WaveEndsAt = ptrTime(metav1.NewTime(time.Now().Add(-time.Second)))
+				state.EnsureWave().WaveEndsAt = ptrTime(metav1.NewTime(time.Now().Add(-time.Second)))
 			}
 			step()
-			if state.Wave.Current != state.Wave.Total {
+			if state.EnsureWave().Current != state.EnsureWave().Total {
 				t.Fatalf("stale wave estimate: %#v", state.Wave)
 			}
 			if tc.dry {
@@ -204,12 +204,12 @@ func TestPromotionChecksHealthBeforeCompletion(t *testing.T) {
 			cr.Spec.Waves.WaveSoak.Duration = time.Minute
 			state := &rolloutsv1alpha1.CompositionRolloutState{
 				Composition: "db", Phase: rolloutsv1alpha1.PhasePromoting, TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "new"},
-				Canary: rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "team", Name: "canary"}}},
+				Canary: &rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Namespace: "team", Name: "canary"}}},
 			}
 			xr := managedXR("canary", "new")
 			if tc.wave {
 				end := metav1.NewTime(time.Now().Add(-time.Second))
-				state.Wave = rolloutsv1alpha1.WaveStatus{Current: 1, Total: 1, WaveEndsAt: &end}
+				state.Wave = &rolloutsv1alpha1.WaveStatus{Current: 1, Total: 1, WaveEndsAt: &end}
 				setXRConditions(xr, "True", time.Now().Add(-30*time.Second), "True", time.Now().Add(-time.Hour))
 			} else {
 				setReadySynced(xr, false, true)

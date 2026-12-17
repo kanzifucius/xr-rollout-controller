@@ -52,14 +52,14 @@ func TestAggregateRolloutGauges(t *testing.T) {
 	payments.Name = "payments"
 	payments.Spec.Compositions = []rolloutsv1alpha1.CompositionTarget{{Name: "db"}, {Name: "queue"}}
 	payments.Status.Rollouts = []rolloutsv1alpha1.CompositionRolloutState{
-		{Composition: "db", Phase: rolloutsv1alpha1.PhasePaused, TotalXRs: 10, UnmanagedXRs: 2, UpdatedXRs: 4, HealthyXRs: 7, Canary: rolloutsv1alpha1.CanaryStatus{Unhealthy: 1}},
+		{Composition: "db", Phase: rolloutsv1alpha1.PhasePaused, TotalXRs: 10, UnmanagedXRs: 2, UpdatedXRs: 4, HealthyXRs: 7, Canary: &rolloutsv1alpha1.CanaryStatus{Unhealthy: 1}},
 		{Composition: "queue", Phase: rolloutsv1alpha1.PhaseSoaking, TotalXRs: 5, UpdatedXRs: 1, HealthyXRs: 5},
 	}
 	orders := &rolloutsv1alpha1.CompositionRollout{}
 	orders.Name = "orders"
 	orders.Spec.Compositions = []rolloutsv1alpha1.CompositionTarget{{Name: "cache"}}
 	orders.Status.Rollouts = []rolloutsv1alpha1.CompositionRolloutState{
-		{Composition: "cache", Phase: rolloutsv1alpha1.PhasePaused, TotalXRs: 7, UnmanagedXRs: 1, UpdatedXRs: 2, HealthyXRs: 3, Canary: rolloutsv1alpha1.CanaryStatus{Unhealthy: 2}},
+		{Composition: "cache", Phase: rolloutsv1alpha1.PhasePaused, TotalXRs: 7, UnmanagedXRs: 1, UpdatedXRs: 2, HealthyXRs: 3, Canary: &rolloutsv1alpha1.CanaryStatus{Unhealthy: 2}},
 	}
 	SetRollout("prod", payments, true)
 	SetRollout("prod", orders, true)

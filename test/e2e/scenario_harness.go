@@ -671,8 +671,8 @@ func dumpScenarioFailure() {
 }
 
 func selectedKeys(st rolloutsv1alpha1.CompositionRolloutState) []string {
-	out := make([]string, 0, len(st.Canary.Selected))
-	for _, ref := range st.Canary.Selected {
+	out := make([]string, 0, len(st.CanarySelected()))
+	for _, ref := range st.CanarySelected() {
 		out = append(out, ref.Namespace+"/"+ref.Name)
 	}
 	sort.Strings(out)

@@ -57,8 +57,8 @@ func TestDeliverNotificationsPostsPhaseOnce(t *testing.T) {
 		Composition:    "db",
 		Phase:          rolloutsv1alpha1.PhaseCanarying,
 		TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "db-2", Revision: 2},
-		Canary:         rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Name: "a"}}, Healthy: 1},
-		Wave:           rolloutsv1alpha1.WaveStatus{Current: 0, Total: 3},
+		Canary:         &rolloutsv1alpha1.CanaryStatus{Selected: []rolloutsv1alpha1.XRRef{{Name: "a"}}, Healthy: 1},
+		Wave:           &rolloutsv1alpha1.WaveStatus{Current: 0, Total: 3},
 	}}
 	before := []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition: "db",
@@ -111,12 +111,12 @@ func TestDeliverNotificationsRecordsMissWithoutPauseOrRetry(t *testing.T) {
 	cr.Status.Rollouts = []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition: "db",
 		Phase:       rolloutsv1alpha1.PhasePromoting,
-		Wave:        rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
+		Wave:        &rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
 	}}
 	before := []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition: "db",
 		Phase:       rolloutsv1alpha1.PhasePromoting,
-		Wave:        rolloutsv1alpha1.WaveStatus{Current: 0, Total: 4},
+		Wave:        &rolloutsv1alpha1.WaveStatus{Current: 0, Total: 4},
 	}}
 	r := &CompositionRolloutReconciler{HTTPClient: notify.NewClient()}
 	r.deliverNotifications(context.Background(), fakeNotifyClient(t), nil, "", "dev", before, cr)
@@ -146,7 +146,7 @@ func TestDeliverNotificationsRecordsMissWithoutPauseOrRetry(t *testing.T) {
 	r.deliverNotifications(context.Background(), fakeNotifyClient(t), nil, "", "dev", []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition: "db",
 		Phase:       rolloutsv1alpha1.PhasePromoting,
-		Wave:        rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
+		Wave:        &rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
 	}}, cr)
 	if hits.Load() != 2 {
 		t.Fatalf("hits = %d", hits.Load())
@@ -172,7 +172,7 @@ func TestDeliverNotificationsStageFilter(t *testing.T) {
 	cr.Status.Rollouts = []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition: "db",
 		Phase:       rolloutsv1alpha1.PhasePromoting,
-		Wave:        rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
+		Wave:        &rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
 		AcknowledgedTriggers: []rolloutsv1alpha1.AcknowledgedTrigger{{
 			Action:   rolloutsv1alpha1.TriggerApprove,
 			Revision: "db-2",
@@ -182,7 +182,7 @@ func TestDeliverNotificationsStageFilter(t *testing.T) {
 	before := []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition: "db",
 		Phase:       rolloutsv1alpha1.PhasePromoting,
-		Wave:        rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
+		Wave:        &rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
 	}}
 	r := &CompositionRolloutReconciler{HTTPClient: notify.NewClient()}
 	r.deliverNotifications(context.Background(), fakeNotifyClient(t), nil, "", "dev", before, cr)

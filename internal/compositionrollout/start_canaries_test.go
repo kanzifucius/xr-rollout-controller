@@ -117,7 +117,7 @@ func TestStartCanariesOwnerTreeDependentOnlySkips(t *testing.T) {
 	if state.PauseReason != nil {
 		t.Fatalf("pause=%#v want none", state.PauseReason)
 	}
-	if len(state.Canary.Selected) != 0 {
+	if len(state.CanarySelected()) != 0 {
 		t.Fatalf("selected=%#v want empty", state.Canary.Selected)
 	}
 }

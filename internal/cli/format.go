@@ -186,7 +186,7 @@ func rowsFromRollouts(items []rolloutsv1alpha1.CompositionRollout) []rolloutRow 
 				phase:       string(state.Phase),
 				revision:    state.TargetRevision.Name,
 				pause:       pause,
-				canary:      canarySummary(&state.Canary),
+				canary:      canarySummary(state.Canary),
 			})
 		}
 	}

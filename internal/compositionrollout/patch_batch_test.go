@@ -54,7 +54,7 @@ func TestPatchCanariesContinuesAfterFailure(t *testing.T) {
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Composition: "comp",
 		Phase:       rolloutsv1alpha1.PhaseCanarying,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{
 				{Namespace: "ns", Name: "a"},
 				{Namespace: "ns", Name: "b"},

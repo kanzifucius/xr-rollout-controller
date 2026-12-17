@@ -50,14 +50,20 @@ func TestPendingOwnerTreeRootsIncludesParentTrees(t *testing.T) {
 	rf.stored = append(rf.stored, root, child)
 	rf.byKey["ns/root"] = &rf.stored[0]
 	rf.byKey["ns/child"] = &rf.stored[1]
-	rf.compByKey["ns/root"] = "comp-a"
-	rf.compByKey["ns/child"] = "comp-b"
+	const parentComp = "parent-comp"
+	const childComp = "child-comp"
+	rf.compByKey["ns/root"] = parentComp
+	rf.compByKey["ns/child"] = childComp
+	rf.latestByComposition = map[string]revisionRecord{
+		parentComp: {name: "rev-new", revision: 2},
+		childComp:  {name: "rev-new-b", revision: 2},
+	}
 	rf.forest = rollout.BuildForest([]rollout.TreeNode{
-		{Candidate: rollout.Candidate{Namespace: "ns", Name: "root", UID: "uid-root"}, Composition: "comp-a"},
-		{Candidate: rollout.Candidate{Namespace: "ns", Name: "child", UID: "uid-child"}, Composition: "comp-b", OwnerUIDs: []string{"uid-root"}},
+		{Candidate: rollout.Candidate{Namespace: "ns", Name: "root", UID: "uid-root"}, Composition: parentComp},
+		{Candidate: rollout.Candidate{Namespace: "ns", Name: "child", UID: "uid-child"}, Composition: childComp, OwnerUIDs: []string{"uid-root"}},
 	})
 
-	desired := map[string]string{"comp-a": "rev-new", "comp-b": "rev-new-b"}
+	desired := map[string]string{parentComp: "rev-new", childComp: "rev-new-b"}
 	pending := pendingOwnerTreeRoots(rf, desired)
 	if len(pending) != 1 || pending[0].Name != "root" {
 		t.Fatalf("pending=%v want only root", pending)
@@ -67,13 +73,14 @@ func TestPendingOwnerTreeRootsIncludesParentTrees(t *testing.T) {
 func TestStartOwnerTreeCanarySelectsPercentOfRoots(t *testing.T) {
 	t.Parallel()
 
+	const composition = "workspace"
 	names := []string{"a", "b", "c", "d", "e"}
 	nodes := make([]rollout.TreeNode, 0, len(names))
 	stored := make([]unstructured.Unstructured, 0, len(names))
 	rf := rolloutForest{
 		byKey:                  map[string]*unstructured.Unstructured{},
 		compByKey:              map[string]string{},
-		latestByComposition:    map[string]revisionRecord{"comp-a": {name: "rev-2", revision: 2}},
+		latestByComposition:    map[string]revisionRecord{composition: {name: "rev-2", revision: 2}},
 		revisionByComposition:  map[string]string{},
 		managedByComposition:   map[string][]unstructured.Unstructured{},
 		unmanagedByComposition: map[string]int32{},
@@ -84,19 +91,19 @@ func TestStartOwnerTreeCanarySelectsPercentOfRoots(t *testing.T) {
 		stored = append(stored, u)
 		nodes = append(nodes, rollout.TreeNode{
 			Candidate:   rollout.Candidate{Namespace: "ns", Name: name, UID: "uid-" + name},
-			Composition: "comp-a",
+			Composition: composition,
 		})
 	}
 	rf.stored = stored
 	for i := range rf.stored {
 		key := rolloutsv1alpha1.XRKey(rf.stored[i].GetNamespace(), rf.stored[i].GetName())
 		rf.byKey[key] = &rf.stored[i]
-		rf.compByKey[key] = "comp-a"
+		rf.compByKey[key] = composition
 	}
 	rf.forest = rollout.BuildForest(nodes)
-	rf.managedByComposition["comp-a"] = rf.stored
+	rf.managedByComposition[composition] = rf.stored
 
-	pending := pendingOwnerTreeRoots(rf, map[string]string{"comp-a": "rev-2"})
+	pending := pendingOwnerTreeRoots(rf, map[string]string{composition: "rev-2"})
 	if len(pending) != 5 {
 		t.Fatalf("pending=%d want 5", len(pending))
 	}
@@ -114,7 +121,7 @@ func TestStartOwnerTreeCanarySelectsPercentOfRoots(t *testing.T) {
 	ot := &rolloutsv1alpha1.OwnerTreeStatus{Phase: rolloutsv1alpha1.PhaseIdle}
 	r := &CompositionRolloutReconciler{}
 	cc := clusterClients{recorder: record.NewFakeRecorder(4), cluster: "local", environment: "dev"}
-	desired := map[string]string{"comp-a": "rev-2"}
+	desired := map[string]string{composition: "rev-2"}
 	if err := r.startOwnerTreeCanary(context.Background(), cc, cr, ot, rf, pending, desired); err != nil {
 		t.Fatalf("startOwnerTreeCanary: %v", err)
 	}
@@ -122,7 +129,49 @@ func TestStartOwnerTreeCanarySelectsPercentOfRoots(t *testing.T) {
 		t.Fatalf("phase=%s", ot.Phase)
 	}
 	// ceil(5*20%) = 1 root tree
-	if len(ot.Canary.Selected) != 1 {
-		t.Fatalf("selected=%d want 1", len(ot.Canary.Selected))
+	if len(ot.CanarySelected()) != 1 {
+		t.Fatalf("selected=%d want 1", len(ot.CanarySelected()))
+	}
+}
+
+func TestRefreshOwnerTreeRootListsActionedAndPending(t *testing.T) {
+	t.Parallel()
+
+	rootA := treeManualXR("a", "uid-a", nil)
+	rootB := treeManualXR("b", "uid-b", nil)
+	xp.SetCompositionRevisionRef(&rootA, "rev-2")
+	xp.SetCompositionRevisionRef(&rootB, "rev-1")
+
+	rf := rolloutForest{
+		byKey:     map[string]*unstructured.Unstructured{},
+		compByKey: map[string]string{},
+		latestByComposition: map[string]revisionRecord{
+			"comp-a": {name: "rev-2", revision: 2},
+		},
+	}
+	rf.stored = append(rf.stored, rootA, rootB)
+	rf.byKey["ns/a"] = &rf.stored[0]
+	rf.byKey["ns/b"] = &rf.stored[1]
+	rf.compByKey["ns/a"] = "comp-a"
+	rf.compByKey["ns/b"] = "comp-a"
+	rf.forest = rollout.BuildForest([]rollout.TreeNode{
+		{Candidate: rollout.Candidate{Namespace: "ns", Name: "a", UID: "uid-a"}, Composition: "comp-a"},
+		{Candidate: rollout.Candidate{Namespace: "ns", Name: "b", UID: "uid-b"}, Composition: "comp-a"},
+	})
+
+	desired := map[string]string{"comp-a": "rev-2"}
+	pending := pendingOwnerTreeRoots(rf, desired)
+	ot := &rolloutsv1alpha1.OwnerTreeStatus{Phase: rolloutsv1alpha1.PhaseCanarying}
+	r := &CompositionRolloutReconciler{}
+	r.refreshOwnerTreeRootLists(ot, rf, desired, pending)
+
+	if ot.TotalRoots != 2 || ot.PendingRoots != 1 || ot.UpdatedRoots != 1 {
+		t.Fatalf("counts total=%d pending=%d updated=%d", ot.TotalRoots, ot.PendingRoots, ot.UpdatedRoots)
+	}
+	if len(ot.Actioned) != 1 || ot.Actioned[0].Name != "a" {
+		t.Fatalf("actioned=%#v want [a]", ot.Actioned)
+	}
+	if len(ot.Pending) != 1 || ot.Pending[0].Name != "b" {
+		t.Fatalf("pending=%#v want [b]", ot.Pending)
 	}
 }

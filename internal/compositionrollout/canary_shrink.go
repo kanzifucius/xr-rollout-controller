@@ -84,11 +84,11 @@ func (r *CompositionRolloutReconciler) reconcileCanaryShrink(
 	managed xrIndex,
 	gvk schema.GroupVersionKind,
 ) (emptyPaused bool) {
-	kept, removed := shrinkCanarySelected(state.Canary.Selected, managed)
+	kept, removed := shrinkCanarySelected(state.CanarySelected(), managed)
 	if len(removed) == 0 {
 		return false
 	}
-	state.Canary.Selected = kept
+	state.EnsureCanary().Selected = kept
 
 	names := make([]string, 0, len(removed))
 	for i := range removed {

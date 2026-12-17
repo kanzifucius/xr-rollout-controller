@@ -148,11 +148,11 @@ func deliveriesFor(prev, next rolloutsv1alpha1.CompositionRolloutState) []Delive
 		Phase:           next.Phase,
 		PauseReason:     copyPause(next.PauseReason),
 		TargetRevision:  next.TargetRevision,
-		CanarySelected:  int32(len(next.Canary.Selected)),
-		CanaryHealthy:   next.Canary.Healthy,
-		CanaryUnhealthy: next.Canary.Unhealthy,
-		WaveCurrent:     next.Wave.Current,
-		WaveTotal:       next.Wave.Total,
+		CanarySelected:  int32(len(next.CanarySelected())),
+		CanaryHealthy:   canaryHealthy(next),
+		CanaryUnhealthy: canaryUnhealthy(next),
+		WaveCurrent:     waveCurrent(next),
+		WaveTotal:       waveTotal(next),
 		ChangeNumber:    next.ChangeNumber,
 		Metadata:        copyMetadata(next.Metadata),
 	}
@@ -162,7 +162,7 @@ func deliveriesFor(prev, next rolloutsv1alpha1.CompositionRolloutState) []Delive
 		phase.Stage = rolloutsv1alpha1.NotificationStage(next.Phase)
 		out = append(out, phase)
 	}
-	if next.Wave.Current > prev.Wave.Current {
+	if waveCurrent(next) > waveCurrent(prev) {
 		wave := base
 		wave.Stage = rolloutsv1alpha1.NotificationStageWave
 		out = append(out, wave)
@@ -489,4 +489,32 @@ func impossibleAuth(kind rolloutsv1alpha1.NotificationAuthType) error {
 		_ = n
 		return fmt.Errorf("notification auth %q is unknown", kind)
 	}
+}
+
+func canaryHealthy(st rolloutsv1alpha1.CompositionRolloutState) int32 {
+	if st.Canary == nil {
+		return 0
+	}
+	return st.Canary.Healthy
+}
+
+func canaryUnhealthy(st rolloutsv1alpha1.CompositionRolloutState) int32 {
+	if st.Canary == nil {
+		return 0
+	}
+	return st.Canary.Unhealthy
+}
+
+func waveCurrent(st rolloutsv1alpha1.CompositionRolloutState) int32 {
+	if st.Wave == nil {
+		return 0
+	}
+	return st.Wave.Current
+}
+
+func waveTotal(st rolloutsv1alpha1.CompositionRolloutState) int32 {
+	if st.Wave == nil {
+		return 0
+	}
+	return st.Wave.Total
 }
