@@ -177,7 +177,7 @@ func TestRefreshOwnerTreeRootListsActionedAndPending(t *testing.T) {
 	}
 	// a is on target but has no Ready/Synced conditions, so it sorts first as unhealthy.
 	if r0 := ot.Roots[0]; r0.ID.UID != "uid-a" || len(r0.Unhealthy) != 1 || r0.RootReason != "NoOwner" || r0.Tree.Members != 1 || r0.Tree.Depth != 0 ||
-		len(r0.ByComposition) != 1 || r0.ByComposition[0].Members != 1 {
+		len(r0.Members.Compositions) != 1 || r0.Members.Compositions[0].Total != 1 {
 		t.Fatalf("root identity/tree=%+v", r0)
 	}
 	if len(ot.Roots) != 2 || ot.Roots[1].ID.Name != "b" || ot.Roots[1].Stage != "Pending" {

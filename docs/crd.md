@@ -177,6 +177,6 @@ When a successful discovery or spec change removes a composition, the controller
 
 `status.notificationMisses` records a webhook that failed or timed out. One entry per URL, composition, and stage. The controller does not retry it and does not pause the rollout. A later success for that same key removes the entry. See [Notifications](notifications.md).
 
-`kubectl get compositionrollouts` prints the first composition's phase.
+`kubectl get compositionrollouts` prints Phase, Stage, Outcome, Roots, Healthy and Age. `kubectl get compositionrollouts -o wide` adds Dry-run, Cluster, Cycle, Started, Completed, Canary, In-wave, Pending, Unhealthy, Paused and Awaiting-approval.
 
 Two `CompositionRollout` objects must not claim the same composition. The example admission policy rejects the overlap, and the controller still pauses both if admission is bypassed. In hub mode two objects may share `spec.cluster` when their compositions differ and each names its own kubeconfig.

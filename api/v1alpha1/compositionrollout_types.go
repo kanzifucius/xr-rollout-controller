@@ -644,19 +644,24 @@ type OwnerTreeGroupStatus struct {
 	Roots string `json:"roots"`
 }
 
-// OwnerTreeMemberProgress counts one root tree's members.
+// OwnerTreeMemberProgress counts one root tree's members, root included.
 type OwnerTreeMemberProgress struct {
 	Total   int32 `json:"total"`
 	Updated int32 `json:"updated"`
 	Healthy int32 `json:"healthy"`
+	// Compositions splits the counts above by composition, sorted by name.
+	// +optional
+	Compositions []OwnerTreeCompositionProgress `json:"compositions,omitempty"`
 }
 
 // OwnerTreeCompositionProgress counts one composition's members in a root tree.
 type OwnerTreeCompositionProgress struct {
 	Composition string `json:"composition"`
-	// Members is how many managed XRs of this composition are in the tree.
-	Members int32 `json:"members"`
+	// Total is how many managed XRs of this composition are in the tree.
+	Total int32 `json:"total"`
+	// Updated is how many of them reference the target CompositionRevision.
 	Updated int32 `json:"updated"`
+	// Healthy is how many of them are Ready and Synced.
 	Healthy int32 `json:"healthy"`
 }
 
@@ -705,9 +710,9 @@ type OwnerTreeRootStatus struct {
 	Stage string `json:"stage"`
 	// Wave is the wave number when Stage=Wave.
 	// +optional
-	Wave          int32                          `json:"wave,omitempty"`
-	Members       OwnerTreeMemberProgress        `json:"members"`
-	ByComposition []OwnerTreeCompositionProgress `json:"byComposition,omitempty"`
+	Wave int32 `json:"wave,omitempty"`
+	// Members counts the tree's members and splits them by composition.
+	Members OwnerTreeMemberProgress `json:"members"`
 	// Unhealthy samples at most 3 unhealthy members.
 	// +kubebuilder:validation:MaxItems=3
 	// +optional
@@ -955,12 +960,21 @@ type AcknowledgedTrigger struct {
 // +kubebuilder:resource:scope=Cluster,shortName=xrollout
 // +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.ownerTree.phase`
 // +kubebuilder:printcolumn:name="Stage",type=string,JSONPath=`.status.ownerTree.cycle.stage`
+// +kubebuilder:printcolumn:name="Outcome",type=string,JSONPath=`.status.ownerTree.cycle.outcome`
 // +kubebuilder:printcolumn:name="Roots",type=string,JSONPath=`.status.ownerTree.summary.rootsProgress`
 // +kubebuilder:printcolumn:name="Healthy",type=string,JSONPath=`.status.ownerTree.summary.healthyProgress`
-// +kubebuilder:printcolumn:name="Succeeded",type=string,JSONPath=`.status.conditions[?(@.type=="Succeeded")].status`
-// +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=`.spec.cluster`
-// +kubebuilder:printcolumn:name="Dry-run",type=boolean,JSONPath=`.spec.dryRun`,priority=1
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
+// +kubebuilder:printcolumn:name="Dry-run",type=boolean,JSONPath=`.spec.dryRun`,priority=1
+// +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=`.spec.cluster`,priority=1
+// +kubebuilder:printcolumn:name="Cycle",type=string,JSONPath=`.status.ownerTree.cycle.id`,priority=1
+// +kubebuilder:printcolumn:name="Started",type=date,JSONPath=`.status.ownerTree.cycle.startedAt`,priority=1
+// +kubebuilder:printcolumn:name="Completed",type=date,JSONPath=`.status.ownerTree.cycle.completedAt`,priority=1
+// +kubebuilder:printcolumn:name="Canary",type=integer,JSONPath=`.status.ownerTree.summary.roots.canary`,priority=1
+// +kubebuilder:printcolumn:name="In-wave",type=integer,JSONPath=`.status.ownerTree.summary.roots.inWave`,priority=1
+// +kubebuilder:printcolumn:name="Pending",type=integer,JSONPath=`.status.ownerTree.summary.roots.pending`,priority=1
+// +kubebuilder:printcolumn:name="Unhealthy",type=integer,JSONPath=`.status.ownerTree.summary.roots.unhealthy`,priority=1
+// +kubebuilder:printcolumn:name="Paused",type=string,JSONPath=`.status.conditions[?(@.type=="Paused")].status`,priority=1
+// +kubebuilder:printcolumn:name="Awaiting-approval",type=string,JSONPath=`.status.conditions[?(@.type=="AwaitingApproval")].status`,priority=1
 
 // CompositionRollout is the Schema for the compositionrollouts API.
 type CompositionRollout struct {

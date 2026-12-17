@@ -23,25 +23,62 @@ spec:
     - jsonPath: .status.ownerTree.cycle.stage
       name: Stage
       type: string
+    - jsonPath: .status.ownerTree.cycle.outcome
+      name: Outcome
+      type: string
     - jsonPath: .status.ownerTree.summary.rootsProgress
       name: Roots
       type: string
     - jsonPath: .status.ownerTree.summary.healthyProgress
       name: Healthy
       type: string
-    - jsonPath: .status.conditions[?(@.type=="Succeeded")].status
-      name: Succeeded
-      type: string
-    - jsonPath: .spec.cluster
-      name: Cluster
-      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Age
+      type: date
     - jsonPath: .spec.dryRun
       name: Dry-run
       priority: 1
       type: boolean
-    - jsonPath: .metadata.creationTimestamp
-      name: Age
+    - jsonPath: .spec.cluster
+      name: Cluster
+      priority: 1
+      type: string
+    - jsonPath: .status.ownerTree.cycle.id
+      name: Cycle
+      priority: 1
+      type: string
+    - jsonPath: .status.ownerTree.cycle.startedAt
+      name: Started
+      priority: 1
       type: date
+    - jsonPath: .status.ownerTree.cycle.completedAt
+      name: Completed
+      priority: 1
+      type: date
+    - jsonPath: .status.ownerTree.summary.roots.canary
+      name: Canary
+      priority: 1
+      type: integer
+    - jsonPath: .status.ownerTree.summary.roots.inWave
+      name: In-wave
+      priority: 1
+      type: integer
+    - jsonPath: .status.ownerTree.summary.roots.pending
+      name: Pending
+      priority: 1
+      type: integer
+    - jsonPath: .status.ownerTree.summary.roots.unhealthy
+      name: Unhealthy
+      priority: 1
+      type: integer
+    - jsonPath: .status.conditions[?(@.type=="Paused")].status
+      name: Paused
+      priority: 1
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="AwaitingApproval")].status
+      name: Awaiting-approval
+      priority: 1
+      type: string
     name: v1alpha1
     schema:
       openAPIV3Schema:
@@ -954,31 +991,6 @@ spec:
                     items:
                       description: OwnerTreeRootStatus is one root and its child tree.
                       properties:
-                        byComposition:
-                          items:
-                            description: OwnerTreeCompositionProgress counts one composition's
-                              members in a root tree.
-                            properties:
-                              composition:
-                                type: string
-                              healthy:
-                                format: int32
-                                type: integer
-                              members:
-                                description: Members is how many managed XRs of this
-                                  composition are in the tree.
-                                format: int32
-                                type: integer
-                              updated:
-                                format: int32
-                                type: integer
-                            required:
-                            - composition
-                            - healthy
-                            - members
-                            - updated
-                            type: object
-                          type: array
                         composition:
                           type: string
                         id:
@@ -997,9 +1009,40 @@ spec:
                           - name
                           type: object
                         members:
-                          description: OwnerTreeMemberProgress counts one root tree's
-                            members.
+                          description: Members counts the tree's members and splits
+                            them by composition.
                           properties:
+                            compositions:
+                              description: Compositions splits the counts above by
+                                composition, sorted by name.
+                              items:
+                                description: OwnerTreeCompositionProgress counts one
+                                  composition's members in a root tree.
+                                properties:
+                                  composition:
+                                    type: string
+                                  healthy:
+                                    description: Healthy is how many of them are Ready
+                                      and Synced.
+                                    format: int32
+                                    type: integer
+                                  total:
+                                    description: Total is how many managed XRs of
+                                      this composition are in the tree.
+                                    format: int32
+                                    type: integer
+                                  updated:
+                                    description: Updated is how many of them reference
+                                      the target CompositionRevision.
+                                    format: int32
+                                    type: integer
+                                required:
+                                - composition
+                                - healthy
+                                - total
+                                - updated
+                                type: object
+                              type: array
                             healthy:
                               format: int32
                               type: integer
