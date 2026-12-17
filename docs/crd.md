@@ -18,7 +18,7 @@ XRs are in scope when `spec.crossplane.compositionRef.name` matches a governed c
 | `dryRun` | When `true`, simulate the rollout and do not write XRs. Default `false`. See [Dry run](dry-run.md). |
 | `autoStart` | Start a rollout when a newer revision appears. Default `true`. |
 | `onNewRevision` | `Restart` (default) abandons the current target for a newer revision. `Queue` finishes the current rollout first. |
-| `ordering` | `OwnerTree` (default) selects canary and wave **roots** across the whole object from `ownerReferences` within this managed set (`status.ownerTree` with `actioned` / `pending`). `Flat` selects individual XRs per composition. See [Managed-set ordering](canary.md#managed-set-ordering). |
+| `ordering` | `OwnerTree` (default) selects canary and wave **roots** across the whole object from `ownerReferences` within this managed set (`status.ownerTree` with `cycle`, `summary`, `groups` and `roots`). `Flat` selects individual XRs per composition. See [Managed-set ordering](canary.md#managed-set-ordering). |
 | `ownerTree` | OwnerTree-only options. `groupOrder` upgrades XR API groups one full cycle at a time. See [API-group order](canary.md#api-group-order-specownertreegrouporder). Ignored when `ordering` is `Flat`. |
 | `canary` | How the first subset is chosen. See [Canary, soak, and waves](canary.md). |
 | `soak` | How long canaries must stay healthy. |
