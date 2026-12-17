@@ -401,3 +401,32 @@ func TestSelectOwnerTreeGroupOrderSkipsEmptyAndScopesPercent(t *testing.T) {
 		t.Fatalf("scoped after x=%+v want [y0]", scoped)
 	}
 }
+
+func TestRestartSupersedesRunningOwnerTreeCycle(t *testing.T) {
+	t.Parallel()
+	rf := manyRootForest(1)
+	rf.revisionByComposition = map[string]string{"comp-a": "rev-2"}
+	rf.latestByComposition = map[string]revisionRecord{"comp-a": {name: "rev-3", revision: 3}}
+	cr := &rolloutsv1alpha1.CompositionRollout{
+		Spec: rolloutsv1alpha1.CompositionRolloutSpec{OnNewRevision: rolloutsv1alpha1.NewRevisionRestart},
+	}
+	ot := ensureOwnerTreeStatus(cr)
+	ot.Phase = rolloutsv1alpha1.PhaseSoaking
+	ot.Cycle = &rolloutsv1alpha1.OwnerTreeCycle{ID: "c1", StartedAt: &metav1.Time{}}
+	r := &CompositionRolloutReconciler{}
+	cc := clusterClients{recorder: record.NewFakeRecorder(4)}
+
+	if !r.supersedeOwnerTreeCycle(cc, cr, ot, rf) {
+		t.Fatal("expected the running cycle to be superseded")
+	}
+	if ot.Phase != rolloutsv1alpha1.PhaseIdle || ot.Cycle.Outcome != rolloutsv1alpha1.OwnerTreeOutcomeSuperseded || ot.Cycle.CompletedAt == nil {
+		t.Fatalf("phase=%s cycle=%+v", ot.Phase, ot.Cycle)
+	}
+
+	// Without Restart the cycle keeps running.
+	cr.Spec.OnNewRevision = ""
+	ot.Phase = rolloutsv1alpha1.PhaseSoaking
+	if r.supersedeOwnerTreeCycle(cc, cr, ot, rf) {
+		t.Fatal("must not supersede without onNewRevision Restart")
+	}
+}

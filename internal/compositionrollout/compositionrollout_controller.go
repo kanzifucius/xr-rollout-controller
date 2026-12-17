@@ -204,7 +204,7 @@ func (r *CompositionRolloutReconciler) finalizeStatus(
 	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, notificationBaseline(beforeStatus, cr.Status.Rollouts), cr)
 	if !equality.Semantic.DeepEqual(missesBefore, cr.Status.NotificationMisses) {
 		if err := cc.apiClient().Status().Patch(ctx, cr, client.MergeFrom(notifyBase)); err != nil {
-			log.FromContext(ctx).Error(err, "update notification misses", "rollout", cr.Name)
+			log.FromContext(ctx).Error(err, "patch notification misses status", "rollout", cr.Name)
 		}
 	}
 	return nil
@@ -265,7 +265,9 @@ func clearIdlePause(st *rolloutsv1alpha1.CompositionRolloutState, reason string)
 // changed, so an idle reconcile does not bump resourceVersion and requeue
 // itself. Changes go out as a merge patch of the status subresource without
 // a resourceVersion precondition, so concurrent spec edits and trigger
-// appends do not cause 409 Conflict retries.
+// appends do not cause 409 Conflict retries. A merge patch replaces whole
+// lists (conditions, rollouts, ownerTree.roots) without a resourceVersion
+// check. That is safe because this controller is the only status writer.
 func patchStatusIfChanged(ctx context.Context, c client.Client, cr *rolloutsv1alpha1.CompositionRollout, before *rolloutsv1alpha1.CompositionRolloutStatus) error {
 	if equality.Semantic.DeepEqual(before, &cr.Status) {
 		return nil

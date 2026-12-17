@@ -69,6 +69,10 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeStep(
 		ot.Phase = rolloutsv1alpha1.PhaseIdle
 	}
 
+	if r.supersedeOwnerTreeCycle(cc, cr, ot, forest) {
+		pendingRoots = pendingOwnerTreeRoots(forest, desired)
+	}
+
 	groupOf := ownerTreeRootGroupOf(forest)
 	scopedPending := ownerTreeScopedPending(cr, ot, forest, pendingRoots, groupOf)
 
@@ -154,6 +158,38 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeStep(
 		_ = impossiblePhase(ot.Phase)
 		return periodicRequeue
 	}
+}
+
+// supersedeOwnerTreeCycle ends a running cycle when onNewRevision is Restart
+// and a composition has a newer revision than the one the cycle is rolling
+// out. The cycle is recorded as Superseded and the phase returns to Idle, so
+// the idle path can start a fresh cycle for the newer revision.
+func (r *CompositionRolloutReconciler) supersedeOwnerTreeCycle(
+	cc clusterClients,
+	cr *rolloutsv1alpha1.CompositionRollout,
+	ot *rolloutsv1alpha1.OwnerTreeStatus,
+	forest rolloutForest,
+) bool {
+	if cr.Spec.OnNewRevision != rolloutsv1alpha1.NewRevisionRestart || !phaseTracksTargetRevision(ot.Phase) {
+		return false
+	}
+	newer := false
+	for comp, latest := range forest.latestByComposition {
+		if cur := forest.revisionByComposition[comp]; latest.name != "" && cur != "" && cur != latest.name {
+			newer = true
+			break
+		}
+	}
+	if !newer {
+		return false
+	}
+	finishOwnerTreeCycle(ot, rolloutsv1alpha1.OwnerTreeOutcomeSuperseded, metav1.Now())
+	clearOwnerTreeProgress(ot)
+	ot.Phase = rolloutsv1alpha1.PhaseIdle
+	if cc.recorder != nil {
+		cc.recorder.Eventf(cr, "Normal", "RolloutRestarted", "OwnerTree cycle superseded by a newer revision")
+	}
+	return true
 }
 
 func (r *CompositionRolloutReconciler) reconcileOwnerTreeIdle(
