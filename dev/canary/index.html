@@ -866,6 +866,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#api-group-order-specownertreegrouporder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API-group order (spec.ownerTree.groupOrder)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#reading-statusownertree" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1437,6 +1448,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#api-group-order-specownertreegrouporder" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        API-group order (spec.ownerTree.groupOrder)
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#reading-statusownertree" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1547,7 +1569,7 @@
 <tbody>
 <tr>
 <td><code>OwnerTree</code></td>
-<td>A <strong>root</strong> Manual XR whose <code>ownerReferences</code> do not point at another Manual XR in this <code>CompositionRollout</code>'s managed set. Canary <code>Count</code> / <code>Percent</code>, wave <code>batchSize</code>, and soak <code>maxUnhealthy</code> count <strong>roots across the whole object</strong> (not per composition in parallel). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on <code>status.ownerTree</code> (<code>actioned</code>, <code>pending</code>, <code>canary.selected</code>, <code>wave.selected</code>) and mirrored onto <code>status.rollouts[]</code> with <code>role: Root</code> / <code>Dependent</code>. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded.</td>
+<td>A <strong>root</strong> Manual XR whose <code>ownerReferences</code> do not point at another Manual XR in this <code>CompositionRollout</code>'s managed set. Canary <code>Count</code> / <code>Percent</code>, wave <code>batchSize</code>, and soak <code>maxUnhealthy</code> count <strong>roots</strong> (across the whole object, or per <code>spec.ownerTree.groupOrder</code> entry — see below). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on <code>status.ownerTree</code> (<code>actioned</code>, <code>pending</code>, <code>canary.selected</code>, <code>wave.selected</code>) and mirrored onto <code>status.rollouts[]</code> with <code>role: Root</code> / <code>Dependent</code>. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded.</td>
 </tr>
 <tr>
 <td><code>Flat</code></td>
@@ -1555,6 +1577,16 @@
 </tr>
 </tbody>
 </table>
+<h3 id="api-group-order-specownertreegrouporder">API-group order (<code>spec.ownerTree.groupOrder</code>)<a class="headerlink" href="#api-group-order-specownertreegrouporder" title="Permanent link">&para;</a></h3>
+<p>Under <code>OwnerTree</code>, an optional <code>spec.ownerTree.groupOrder</code> list upgrades roots by XR API group, one group at a time through a <strong>full</strong> cycle (canary → soak → waves) before the next group starts:</p>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">ordering</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">OwnerTree</span>
+<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="nt">ownerTree</span><span class="p">:</span>
+<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">groupOrder</span><span class="p">:</span>
+<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">x.bob.platform.org</span>
+<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">name</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">y.bob.platform.org</span>
+<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">      </span><span class="nt">match</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Exact</span><span class="w">   </span><span class="c1"># default; DNSSubtree also allowed</span>
+</code></pre></div>
+<p><code>Count</code> / <code>Percent</code> and wave <code>batchSize</code> apply to <strong>pending roots whose root XR API group matches the active entry</strong>. Selecting a root still expands and patches its <strong>full</strong> child tree, including dependents whose API group is listed later. Entries with no pending roots are skipped. Groups not listed run afterwards, each as its own phase, in stable name order. An empty <code>groupOrder</code> keeps one forest-wide cycle. Flat ignores this field.</p>
 <h3 id="reading-statusownertree">Reading <code>status.ownerTree</code><a class="headerlink" href="#reading-statusownertree" title="Permanent link">&para;</a></h3>
 <table>
 <thead>
@@ -1564,6 +1596,10 @@
 </tr>
 </thead>
 <tbody>
+<tr>
+<td><code>currentGroup</code> / <code>groupIndex</code></td>
+<td>Active <code>groupOrder</code> entry (or unlisted trailing group)</td>
+</tr>
 <tr>
 <td><code>canary.selected</code></td>
 <td>Frozen canary roots for this cycle</td>
@@ -1616,13 +1652,13 @@
 <h2 id="labelselector-strategy">LabelSelector strategy<a class="headerlink" href="#labelselector-strategy" title="Permanent link">&para;</a></h2>
 <p><code>canary.labelSelector</code> is used only when <code>canary.strategy</code> is <code>LabelSelector</code>. It is the same standard selector as <a href="../crd/#which-xrs-a-composition-governs"><code>xrSelector.labelSelector</code></a>: <code>matchLabels</code> and <code>matchExpressions</code> are ANDed, and the operators are <code>In</code>, <code>NotIn</code>, <code>Exists</code>, and <code>DoesNotExist</code>.</p>
 <p>The governed XRs that match become the canary set. <code>preferredNamespaces</code> is ignored. Leaving <code>labelSelector</code> unset, or setting an empty selector, matches every governed XR. A selector that matches nobody pauses the rollout with <code>CanarySetEmpty</code>.</p>
-<div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">canary</span><span class="p">:</span>
-<a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">strategy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">LabelSelector</span>
-<a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span><span class="nt">labelSelector</span><span class="p">:</span>
-<a id="__codelineno-1-4" name="__codelineno-1-4" href="#__codelineno-1-4"></a><span class="w">    </span><span class="nt">matchExpressions</span><span class="p">:</span>
-<a id="__codelineno-1-5" name="__codelineno-1-5" href="#__codelineno-1-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rollout.example.org/canary</span>
-<a id="__codelineno-1-6" name="__codelineno-1-6" href="#__codelineno-1-6"></a><span class="w">        </span><span class="nt">operator</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">In</span>
-<a id="__codelineno-1-7" name="__codelineno-1-7" href="#__codelineno-1-7"></a><span class="w">        </span><span class="nt">values</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"true"</span><span class="p p-Indicator">]</span>
+<div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">canary</span><span class="p">:</span>
+<a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="w">  </span><span class="nt">strategy</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">LabelSelector</span>
+<a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">  </span><span class="nt">labelSelector</span><span class="p">:</span>
+<a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="w">    </span><span class="nt">matchExpressions</span><span class="p">:</span>
+<a id="__codelineno-2-5" name="__codelineno-2-5" href="#__codelineno-2-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">rollout.example.org/canary</span>
+<a id="__codelineno-2-6" name="__codelineno-2-6" href="#__codelineno-2-6"></a><span class="w">        </span><span class="nt">operator</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">In</span>
+<a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="w">        </span><span class="nt">values</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"true"</span><span class="p p-Indicator">]</span>
 </code></pre></div>
 <p>A manifest that sets both the XR selector and this canary selector is in <a href="../crd/#fleet-and-canary-together">Managed XRs and canary together</a>.</p>
 <p>Canaries are patched with server-side apply, field manager <code>xr-rollout-controller</code>, changing only <code>spec.crossplane.compositionRevisionRef.name</code>. The apply is forced, so the controller takes ownership of that field from any other manager, including Crossplane. It never forces any other field.</p>
