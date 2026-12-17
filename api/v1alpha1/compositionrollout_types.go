@@ -499,6 +499,42 @@ type CompositionRolloutStatus struct {
 	// +listMapKey=stage
 	// +optional
 	NotificationMisses []NotificationMiss `json:"notificationMisses,omitempty"`
+
+	// Fleet coordinates OwnerTree canary, soak, and waves across every
+	// governed composition. Empty when ordering is Flat.
+	// +optional
+	Fleet *FleetRolloutStatus `json:"fleet,omitempty"`
+}
+
+// FleetRolloutStatus is the OwnerTree coordinator for one CompositionRollout.
+// Canary.Selected lists frozen roots; each root upgrades with its child tree.
+type FleetRolloutStatus struct {
+	// Phase of the fleet-wide OwnerTree rollout.
+	// +optional
+	Phase RolloutPhase `json:"phase,omitempty"`
+
+	// Canary membership is frozen roots for this fleet cycle.
+	// +optional
+	Canary CanaryStatus `json:"canary,omitempty"`
+
+	// Wave progress during Promoting.
+	// +optional
+	Wave WaveStatus `json:"wave,omitempty"`
+
+	// PauseReason is set when Phase=Paused.
+	// +optional
+	PauseReason *PauseReason `json:"pauseReason,omitempty"`
+
+	// PhaseBeforePause records where Resume should return.
+	// +optional
+	PhaseBeforePause RolloutPhase `json:"phaseBeforePause,omitempty"`
+
+	// +optional
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
+	// +optional
+	SoakEndsAt *metav1.Time `json:"soakEndsAt,omitempty"`
+	// +optional
+	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
 }
 
 // CompositionRolloutState is the per-composition state machine snapshot.

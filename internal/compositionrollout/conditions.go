@@ -38,6 +38,27 @@ func updateRolloutConditions(cr *rolloutsv1alpha1.CompositionRollout) {
 	paused := false
 	succeeded := false
 
+	if fleet := cr.Status.Fleet; fleet != nil {
+		switch fleet.Phase {
+		case rolloutsv1alpha1.PhaseCanarying,
+			rolloutsv1alpha1.PhaseSoaking,
+			rolloutsv1alpha1.PhasePromoting:
+			progressing = true
+		case rolloutsv1alpha1.PhaseAwaitingApproval:
+			progressing = true
+			awaiting = true
+		case rolloutsv1alpha1.PhasePaused:
+			paused = true
+		case rolloutsv1alpha1.PhaseCompleted:
+			succeeded = true
+		case rolloutsv1alpha1.PhaseIdle,
+			rolloutsv1alpha1.PhaseAborted,
+			"":
+		default:
+			_ = impossiblePhase(fleet.Phase)
+		}
+	}
+
 	for i := range cr.Status.Rollouts {
 		st := &cr.Status.Rollouts[i]
 		switch st.Phase {
