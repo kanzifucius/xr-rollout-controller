@@ -189,7 +189,7 @@ func (w *World) advanceClock(d time.Duration) {
 				past := metav1.NewTime(time.Now().Add(-time.Second))
 				st.SoakEndsAt = &past
 			}
-			if st.Wave.WaveEndsAt != nil {
+			if st.Wave != nil && st.Wave.WaveEndsAt != nil {
 				past := metav1.NewTime(time.Now().Add(-time.Second))
 				st.Wave.WaveEndsAt = &past
 			}

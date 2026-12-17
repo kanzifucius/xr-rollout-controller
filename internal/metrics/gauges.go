@@ -115,7 +115,12 @@ func SetRollout(cluster string, cr *rolloutsv1alpha1.CompositionRollout, aggrega
 			updated:   s.UpdatedXRs,
 			healthy:   s.HealthyXRs,
 			unmanaged: s.UnmanagedXRs,
-			unhealthy: s.Canary.Unhealthy,
+			unhealthy: func() int32 {
+				if s.Canary == nil {
+					return 0
+				}
+				return s.Canary.Unhealthy
+			}(),
 		})
 	}
 	gauges.mu.Lock()

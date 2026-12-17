@@ -97,17 +97,17 @@ func invValidPhase(st *rolloutsv1alpha1.CompositionRolloutState) error {
 }
 
 func invCanaryBound(w *World, st *rolloutsv1alpha1.CompositionRolloutState, fleet []XRState) error {
-	if len(st.Canary.Selected) > int(w.CanaryLimit) {
-		return fmt.Errorf("InvCanaryBound: selected=%d limit=%d", len(st.Canary.Selected), w.CanaryLimit)
+	if len(st.CanarySelected()) > int(w.CanaryLimit) {
+		return fmt.Errorf("InvCanaryBound: selected=%d limit=%d", len(st.CanarySelected()), w.CanaryLimit)
 	}
 	switch st.Phase {
 	case rolloutsv1alpha1.PhaseCanarying, rolloutsv1alpha1.PhaseSoaking, rolloutsv1alpha1.PhaseAwaitingApproval:
 		target := st.TargetRevision.Name
-		if target == "" || len(st.Canary.Selected) == 0 {
+		if target == "" || len(st.CanarySelected()) == 0 {
 			return nil
 		}
-		canary := make(map[string]bool, len(st.Canary.Selected))
-		for _, ref := range st.Canary.Selected {
+		canary := make(map[string]bool, len(st.CanarySelected()))
+		for _, ref := range st.CanarySelected() {
 			canary[ref.Name] = true
 		}
 		targetNum := revNumber(w, target)
@@ -130,7 +130,7 @@ func invCanaryBound(w *World, st *rolloutsv1alpha1.CompositionRolloutState, flee
 		rolloutsv1alpha1.PhaseAborted:
 	default:
 	}
-	if st.Phase == rolloutsv1alpha1.PhasePromoting && st.Wave.Current > 0 {
+	if st.Phase == rolloutsv1alpha1.PhasePromoting && st.Wave != nil && st.Wave.Current > 0 {
 		if st.Wave.Total > 0 && st.Wave.Current > st.Wave.Total+1 {
 			return fmt.Errorf("InvWaveBatch: wave current=%d total=%d", st.Wave.Current, st.Wave.Total)
 		}
@@ -144,7 +144,7 @@ func invPromotionGate(st *rolloutsv1alpha1.CompositionRolloutState) error {
 		if st.TargetRevision.Name == "" {
 			return fmt.Errorf("InvPromotionGate: %s without target", st.Phase)
 		}
-		if st.SoakEndsAt == nil && len(st.Canary.Selected) > 0 {
+		if st.SoakEndsAt == nil && len(st.CanarySelected()) > 0 {
 			return fmt.Errorf("InvPromotionGate: %s with canaries but SoakEndsAt unset", st.Phase)
 		}
 	case rolloutsv1alpha1.PhaseIdle,

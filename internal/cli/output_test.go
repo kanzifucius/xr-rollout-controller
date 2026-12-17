@@ -58,7 +58,7 @@ func TestTableAndJSONOutput(t *testing.T) {
 		Phase:          rolloutsv1alpha1.PhasePaused,
 		TargetRevision: rolloutsv1alpha1.RevisionInfo{Name: "platformdb.example.org-aaa", Revision: 3},
 		PauseReason:    &rolloutsv1alpha1.PauseReason{Reason: rolloutsv1alpha1.PauseReasonCanaryUnhealthy, Message: "not Ready"},
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected:  []rolloutsv1alpha1.XRRef{{Namespace: "payments", Name: "db-1"}},
 			Unhealthy: 1,
 		},

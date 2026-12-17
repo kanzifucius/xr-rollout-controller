@@ -766,9 +766,26 @@ spec:
                   OwnerTree coordinates canary, soak, and waves across every
                   governed composition. Empty when ordering is Flat.
                 properties:
+                  actioned:
+                    description: |-
+                      Actioned lists roots whose trees are already on the desired revision
+                      (finished canary or a prior wave). Stable order for humans.
+                    items:
+                      description: XRRef identifies an XR by namespace/name (namespace
+                        empty for cluster-scoped).
+                      properties:
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
                   canary:
-                    description: Canary membership is frozen roots for this OwnerTree
-                      cycle.
+                    description: |-
+                      Canary membership is frozen roots for this OwnerTree cycle.
+                      Nil when Idle (no active canary).
                     properties:
                       healthy:
                         format: int32
@@ -790,9 +807,6 @@ spec:
                       unhealthy:
                         format: int32
                         type: integer
-                    required:
-                    - healthy
-                    - unhealthy
                     type: object
                   completedAt:
                     format: date-time
@@ -808,6 +822,26 @@ spec:
                     - message
                     - reason
                     type: object
+                  pending:
+                    description: Pending lists roots still waiting for canary or a
+                      later wave.
+                    items:
+                      description: XRRef identifies an XR by namespace/name (namespace
+                        empty for cluster-scoped).
+                      properties:
+                        name:
+                          type: string
+                        namespace:
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    type: array
+                  pendingRoots:
+                    description: PendingRoots is how many roots still need a revision
+                      update in their tree.
+                    format: int32
+                    type: integer
                   phase:
                     description: Phase of the object-wide OwnerTree rollout.
                     enum:
@@ -838,21 +872,46 @@ spec:
                   startedAt:
                     format: date-time
                     type: string
+                  totalRoots:
+                    description: TotalRoots is how many Manual XR roots exist in the
+                      managed set.
+                    format: int32
+                    type: integer
+                  updatedRoots:
+                    description: |-
+                      UpdatedRoots is how many roots have every managed tree member on the
+                      desired revision.
+                    format: int32
+                    type: integer
                   wave:
-                    description: Wave progress during Promoting.
+                    description: |-
+                      Wave progress during Promoting. Nil when not promoting.
+                      Wave.Selected is the current wave's roots.
                     properties:
                       current:
                         format: int32
                         type: integer
+                      selected:
+                        description: Selected is the current wave membership (roots
+                          under OwnerTree).
+                        items:
+                          description: XRRef identifies an XR by namespace/name (namespace
+                            empty for cluster-scoped).
+                          properties:
+                            name:
+                              type: string
+                            namespace:
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        type: array
                       total:
                         format: int32
                         type: integer
                       waveEndsAt:
                         format: date-time
                         type: string
-                    required:
-                    - current
-                    - total
                     type: object
                 type: object
               retiredTriggers:
@@ -927,7 +986,9 @@ spec:
                         type: object
                       type: array
                     canary:
-                      description: Canary membership, frozen at canary start for stability.
+                      description: |-
+                        Canary membership, frozen at canary start for stability.
+                        Under OwnerTree, nil when Idle or when this composition has no canary roots.
                       properties:
                         healthy:
                           format: int32
@@ -949,9 +1010,6 @@ spec:
                         unhealthy:
                           format: int32
                           type: integer
-                      required:
-                      - healthy
-                      - unhealthy
                       type: object
                     changeNumber:
                       description: |-
@@ -1062,6 +1120,14 @@ spec:
                       - Completed
                       - Aborted
                       type: string
+                    role:
+                      description: Role is set under OwnerTree (Root, Dependent, or
+                        Empty). Empty when Flat.
+                      enum:
+                      - Root
+                      - Dependent
+                      - Empty
+                      type: string
                     soakEndsAt:
                       format: date-time
                       type: string
@@ -1108,20 +1174,34 @@ spec:
                       format: int32
                       type: integer
                     wave:
-                      description: Wave progress during Promoting.
+                      description: |-
+                        Wave progress during Promoting.
+                        Under OwnerTree, nil when not promoting.
                       properties:
                         current:
                           format: int32
                           type: integer
+                        selected:
+                          description: Selected is the current wave membership (roots
+                            under OwnerTree).
+                          items:
+                            description: XRRef identifies an XR by namespace/name
+                              (namespace empty for cluster-scoped).
+                            properties:
+                              name:
+                                type: string
+                              namespace:
+                                type: string
+                            required:
+                            - name
+                            type: object
+                          type: array
                         total:
                           format: int32
                           type: integer
                         waveEndsAt:
                           format: date-time
                           type: string
-                      required:
-                      - current
-                      - total
                       type: object
                   required:
                   - composition

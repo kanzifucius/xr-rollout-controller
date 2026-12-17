@@ -36,7 +36,7 @@ func TestManagedLogValues(t *testing.T) {
 			Revision: 7,
 		},
 		SourceRevision: rolloutsv1alpha1.RevisionInfo{Name: "platformdb-old"},
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected:  []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "a"}, {Namespace: "ns", Name: "b"}},
 			Healthy:   2,
 			Unhealthy: 0,

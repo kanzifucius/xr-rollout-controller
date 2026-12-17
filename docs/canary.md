@@ -17,8 +17,20 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 | Ordering | Unit of work |
 |----------|--------------|
-| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout` fleet. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots across the whole object** (not per composition in parallel). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` and mirrored onto `status.rollouts[]`. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
+| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout`'s managed set. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots across the whole object** (not per composition in parallel). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` (`actioned`, `pending`, `canary.selected`, `wave.selected`) and mirrored onto `status.rollouts[]` with `role: Root` / `Dependent`. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
 | `Flat` | Individual XRs; each composition keeps its own independent canary, soak, and waves (legacy behaviour). |
+
+### Reading `status.ownerTree`
+
+| Field | Meaning |
+|-------|---------|
+| `canary.selected` | Frozen canary roots for this cycle |
+| `wave.selected` | Roots in the current wave |
+| `actioned` | Roots whose trees are already on the desired revision |
+| `pending` | Roots still waiting |
+| `totalRoots` / `pendingRoots` / `updatedRoots` | Counts for the same sets |
+
+When Idle and caught up, canary/wave are omitted; compositions with no Manual XRs are omitted from `rollouts[]`.
 
 ## Canary selection
 

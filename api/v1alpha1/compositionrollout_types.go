@@ -513,13 +513,37 @@ type OwnerTreeStatus struct {
 	// +optional
 	Phase RolloutPhase `json:"phase,omitempty"`
 
-	// Canary membership is frozen roots for this OwnerTree cycle.
+	// TotalRoots is how many Manual XR roots exist in the managed set.
 	// +optional
-	Canary CanaryStatus `json:"canary,omitempty"`
+	TotalRoots int32 `json:"totalRoots,omitempty"`
 
-	// Wave progress during Promoting.
+	// PendingRoots is how many roots still need a revision update in their tree.
 	// +optional
-	Wave WaveStatus `json:"wave,omitempty"`
+	PendingRoots int32 `json:"pendingRoots,omitempty"`
+
+	// UpdatedRoots is how many roots have every managed tree member on the
+	// desired revision.
+	// +optional
+	UpdatedRoots int32 `json:"updatedRoots,omitempty"`
+
+	// Actioned lists roots whose trees are already on the desired revision
+	// (finished canary or a prior wave). Stable order for humans.
+	// +optional
+	Actioned []XRRef `json:"actioned,omitempty"`
+
+	// Pending lists roots still waiting for canary or a later wave.
+	// +optional
+	Pending []XRRef `json:"pending,omitempty"`
+
+	// Canary membership is frozen roots for this OwnerTree cycle.
+	// Nil when Idle (no active canary).
+	// +optional
+	Canary *CanaryStatus `json:"canary,omitempty"`
+
+	// Wave progress during Promoting. Nil when not promoting.
+	// Wave.Selected is the current wave's roots.
+	// +optional
+	Wave *WaveStatus `json:"wave,omitempty"`
 
 	// PauseReason is set when Phase=Paused.
 	// +optional
@@ -536,6 +560,20 @@ type OwnerTreeStatus struct {
 	// +optional
 	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
 }
+
+// CompositionRole describes how a composition participates under OwnerTree.
+// +kubebuilder:validation:Enum=Root;Dependent;Empty
+type CompositionRole string
+
+const (
+	// CompositionRoleRoot means this composition owns at least one root XR.
+	CompositionRoleRoot CompositionRole = "Root"
+	// CompositionRoleDependent means all Manual XRs are children of other
+	// compositions' roots on the same CompositionRollout.
+	CompositionRoleDependent CompositionRole = "Dependent"
+	// CompositionRoleEmpty means no Manual XRs matched the selector.
+	CompositionRoleEmpty CompositionRole = "Empty"
+)
 
 // CompositionRolloutState is the per-composition state machine snapshot.
 type CompositionRolloutState struct {
@@ -557,13 +595,19 @@ type CompositionRolloutState struct {
 	HealthyXRs   int32 `json:"healthyXRs"`
 	UnmanagedXRs int32 `json:"unmanagedXRs"`
 
-	// Canary membership, frozen at canary start for stability.
+	// Role is set under OwnerTree (Root, Dependent, or Empty). Empty when Flat.
 	// +optional
-	Canary CanaryStatus `json:"canary,omitempty"`
+	Role CompositionRole `json:"role,omitempty"`
+
+	// Canary membership, frozen at canary start for stability.
+	// Under OwnerTree, nil when Idle or when this composition has no canary roots.
+	// +optional
+	Canary *CanaryStatus `json:"canary,omitempty"`
 
 	// Wave progress during Promoting.
+	// Under OwnerTree, nil when not promoting.
 	// +optional
-	Wave WaveStatus `json:"wave,omitempty"`
+	Wave *WaveStatus `json:"wave,omitempty"`
 
 	// PauseReason is set when Phase=Paused.
 	// +optional
@@ -647,15 +691,22 @@ type RevisionInfo struct {
 type CanaryStatus struct {
 	// Selected lists the frozen canary members.
 	// +optional
-	Selected  []XRRef `json:"selected,omitempty"`
-	Healthy   int32   `json:"healthy"`
-	Unhealthy int32   `json:"unhealthy"`
+	Selected []XRRef `json:"selected,omitempty"`
+	// +optional
+	Healthy int32 `json:"healthy,omitempty"`
+	// +optional
+	Unhealthy int32 `json:"unhealthy,omitempty"`
 }
 
 // WaveStatus tracks wave progress.
 type WaveStatus struct {
-	Current int32 `json:"current"`
-	Total   int32 `json:"total"`
+	// +optional
+	Current int32 `json:"current,omitempty"`
+	// +optional
+	Total int32 `json:"total,omitempty"`
+	// Selected is the current wave membership (roots under OwnerTree).
+	// +optional
+	Selected []XRRef `json:"selected,omitempty"`
 	// +optional
 	WaveEndsAt *metav1.Time `json:"waveEndsAt,omitempty"`
 }
@@ -755,6 +806,54 @@ func (s *CompositionRolloutState) Simulation() []DryRunUpdate {
 		return nil
 	}
 	return s.DryRun.WouldUpdate
+}
+
+// EnsureCanary returns the canary status, allocating it when nil.
+func (s *CompositionRolloutState) EnsureCanary() *CanaryStatus {
+	if s.Canary == nil {
+		s.Canary = &CanaryStatus{}
+	}
+	return s.Canary
+}
+
+// EnsureWave returns the wave status, allocating it when nil.
+func (s *CompositionRolloutState) EnsureWave() *WaveStatus {
+	if s.Wave == nil {
+		s.Wave = &WaveStatus{}
+	}
+	return s.Wave
+}
+
+// CanarySelected returns frozen canary refs (nil-safe).
+func (s *CompositionRolloutState) CanarySelected() []XRRef {
+	if s == nil || s.Canary == nil {
+		return nil
+	}
+	return s.Canary.Selected
+}
+
+// EnsureCanary returns the OwnerTree canary status, allocating when nil.
+func (o *OwnerTreeStatus) EnsureCanary() *CanaryStatus {
+	if o.Canary == nil {
+		o.Canary = &CanaryStatus{}
+	}
+	return o.Canary
+}
+
+// EnsureWave returns the OwnerTree wave status, allocating when nil.
+func (o *OwnerTreeStatus) EnsureWave() *WaveStatus {
+	if o.Wave == nil {
+		o.Wave = &WaveStatus{}
+	}
+	return o.Wave
+}
+
+// CanarySelected returns frozen OwnerTree canary roots (nil-safe).
+func (o *OwnerTreeStatus) CanarySelected() []XRRef {
+	if o == nil || o.Canary == nil {
+		return nil
+	}
+	return o.Canary.Selected
 }
 
 // PromotionPolicyFor returns the promotion policy for the given environment.

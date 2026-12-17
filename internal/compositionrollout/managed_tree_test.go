@@ -41,7 +41,7 @@ func TestObserveManagedOwnerTreeSelectsRoots(t *testing.T) {
 
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhaseCanarying,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "root"}},
 		},
 	}
@@ -88,10 +88,10 @@ func TestEvaluateHealthOwnerTreeDryRunCompletesWithoutLiveRefs(t *testing.T) {
 	waveEnd := metav1.NewTime(time.Now().Add(-time.Second))
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhasePromoting,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "a"}},
 		},
-		Wave: rolloutsv1alpha1.WaveStatus{
+		Wave: &rolloutsv1alpha1.WaveStatus{
 			WaveEndsAt: &waveEnd,
 			Current:    1,
 			Total:      1,
@@ -135,7 +135,7 @@ func TestEvaluateHealthOwnerTreeDependentOnlyUsesSimulation(t *testing.T) {
 	rf := forestFromManaged(managed)
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase:  rolloutsv1alpha1.PhaseCanarying,
-		Canary: rolloutsv1alpha1.CanaryStatus{},
+		Canary: &rolloutsv1alpha1.CanaryStatus{},
 		DryRun: &rolloutsv1alpha1.DryRunStatus{
 			Active: true,
 			WouldUpdate: []rolloutsv1alpha1.DryRunUpdate{
@@ -147,7 +147,7 @@ func TestEvaluateHealthOwnerTreeDependentOnlyUsesSimulation(t *testing.T) {
 	fleet := observeManagedOrdered(managed, state, "rev-2", true, rolloutsv1alpha1.OrderingOwnerTree, rf, "comp-a")
 	// Dependent-only branch: empty selected with managed members already current
 	// via dry-run simulation (parents on other compositions would have logged them).
-	state.Canary.Selected = nil
+	state.EnsureCanary().Selected = nil
 	var in rollout.Input
 	fleet.evaluateHealth(&in, state, spec)
 	if !in.CanaryAllPatched {

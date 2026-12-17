@@ -102,7 +102,7 @@ func (r *CompositionRolloutReconciler) timingRequeue(state *rolloutsv1alpha1.Com
 			return time.Until(state.SoakEndsAt.Time)
 		}
 	case rolloutsv1alpha1.PhasePromoting:
-		if state.Wave.WaveEndsAt != nil && state.Wave.WaveEndsAt.After(now) {
+		if state.Wave != nil && state.Wave.WaveEndsAt != nil && state.Wave.WaveEndsAt.After(now) {
 			return time.Until(state.Wave.WaveEndsAt.Time)
 		}
 	case rolloutsv1alpha1.PhaseIdle,

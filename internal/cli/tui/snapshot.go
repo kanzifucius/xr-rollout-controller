@@ -46,9 +46,9 @@ func SnapshotFrom(rollouts []rolloutsv1alpha1.CompositionRollout, pipelines []ro
 				Cluster:     item.Spec.Cluster,
 				Phase:       string(state.Phase),
 				Revision:    state.TargetRevision.Name,
-				Canary:      canaryNames(&state.Canary),
+				Canary:      canaryNames(state.Canary),
 			}
-			if state.Canary.Healthy != 0 || state.Canary.Unhealthy != 0 || len(state.Canary.Selected) != 0 {
+			if state.Canary != nil && (state.Canary.Healthy != 0 || state.Canary.Unhealthy != 0 || len(state.Canary.Selected) != 0) {
 				row.CanaryHealthy = state.Canary.Healthy
 				row.CanaryUnhealthy = state.Canary.Unhealthy
 			}

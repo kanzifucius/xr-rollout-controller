@@ -108,7 +108,7 @@ func (r *CompositionRolloutReconciler) reconcileComposition(
 		"unmanagedXRs", unmanaged,
 		"updatedXRs", state.UpdatedXRs,
 		"pendingXRs", len(managed)-int(state.UpdatedXRs),
-		"canaryXRs", len(state.Canary.Selected),
+		"canaryXRs", len(state.CanarySelected()),
 		"ordering", string(cr.Spec.EffectiveOrdering()),
 	)
 
@@ -167,7 +167,9 @@ func (r *CompositionRolloutReconciler) applyTransition(
 	forest rolloutForest,
 ) error {
 	if out.MarkCompleted {
-		state.Wave.Total = state.Wave.Current
+		if state.Wave != nil {
+			state.Wave.Total = state.Wave.Current
+		}
 	}
 	out, dryCompleted := rollout.SuppressDryRunCompletion(out, cr.Spec.DryRunEnabled())
 
@@ -231,8 +233,8 @@ func (r *CompositionRolloutReconciler) applyTransition(
 		state.StartedAt = &now
 		state.CompletedAt = nil
 		state.SoakEndsAt = nil
-		state.Canary = rolloutsv1alpha1.CanaryStatus{}
-		state.Wave = rolloutsv1alpha1.WaveStatus{}
+		state.Canary = nil
+		state.Wave = nil
 		rollout.ApplyCycleChange(state, out, trigger)
 		if cr.Spec.DryRunEnabled() {
 			state.DryRun = rollout.ResetSimulationLog(state.DryRun, cr.Spec.Promotion.PromotionPolicyFor(cc.environment))
@@ -274,7 +276,7 @@ func (r *CompositionRolloutReconciler) applyTransition(
 
 	if out.EnterPromoting {
 		remainder := fleet.pendingWave
-		state.Wave = rolloutsv1alpha1.WaveStatus{Current: 0, Total: r.waveTotal(len(remainder), cr.Spec.Waves.BatchSize)}
+		state.Wave = &rolloutsv1alpha1.WaveStatus{Current: 0, Total: r.waveTotal(len(remainder), cr.Spec.Waves.BatchSize)}
 		cc.recorder.Eventf(cr, "Normal", "Approved", "composition %s entering promotion", target.Name)
 		logger.Info("promotion started", append([]any{
 			"from", string(prevPhase),
@@ -426,7 +428,7 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		// match against real roots still pauses.
 		if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree &&
 			len(candidates) == 0 && len(managed) > 0 {
-			state.Canary = rolloutsv1alpha1.CanaryStatus{}
+			state.Canary = nil
 			rolloutLogger(ctx, cc, cr, target.Name).Info("canary skipped: dependent-only composition",
 				"managedXRs", len(managed),
 				"targetRevision", state.TargetRevision.Name,
@@ -441,7 +443,7 @@ func (r *CompositionRolloutReconciler) startCanaries(
 	for i := range selected {
 		refs = append(refs, rolloutsv1alpha1.XRRef{Namespace: selected[i].Namespace, Name: selected[i].Name})
 	}
-	state.Canary = rolloutsv1alpha1.CanaryStatus{Selected: refs}
+	state.Canary = &rolloutsv1alpha1.CanaryStatus{Selected: refs}
 	unit := "canaries"
 	if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 		unit = "canary roots"
@@ -471,7 +473,7 @@ func (r *CompositionRolloutReconciler) patchCanaries(
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
 	var firstErr error
 	var failedRefs []string
-	for _, ref := range state.Canary.Selected {
+	for _, ref := range state.CanarySelected() {
 		members := []rollout.Candidate{{Namespace: ref.Namespace, Name: ref.Name}}
 		if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 			node, ok := forest.forest.FindByRef(ref.Namespace, ref.Name)
@@ -560,13 +562,13 @@ func (r *CompositionRolloutReconciler) promoteWave(
 	revName string,
 	forest rolloutForest,
 ) error {
-	if state.Wave.WaveEndsAt != nil && time.Now().Before(state.Wave.WaveEndsAt.Time) {
+	if state.Wave != nil && state.Wave.WaveEndsAt != nil && time.Now().Before(state.Wave.WaveEndsAt.Time) {
 		return nil
 	}
 
 	batch := rollout.ComputeBatchSize(len(fleet.pendingWave), cr.Spec.Waves.BatchSize)
-	wave := rollout.SelectNextWave(fleet.pendingWave, batch)
-	if len(wave) == 0 {
+	batchRoots := rollout.SelectNextWave(fleet.pendingWave, batch)
+	if len(batchRoots) == 0 {
 		return nil
 	}
 
@@ -576,9 +578,9 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		revision string
 		comp     string
 	}
-	jobs := make([]patchJob, 0, len(wave))
-	for i := range wave {
-		c := wave[i]
+	jobs := make([]patchJob, 0, len(batchRoots))
+	for i := range batchRoots {
+		c := batchRoots[i]
 		members := []rollout.Candidate{c}
 		if cr.Spec.EffectiveOrdering() == rolloutsv1alpha1.OrderingOwnerTree {
 			node, ok := forest.forest.FindByRef(c.Namespace, c.Name)
@@ -617,7 +619,8 @@ func (r *CompositionRolloutReconciler) promoteWave(
 	}
 
 	logger := rolloutLogger(ctx, cc, cr, target.Name)
-	waveNo := state.Wave.Current + 1
+	waveStatus := state.EnsureWave()
+	waveNo := waveStatus.Current + 1
 	if cr.Spec.DryRunEnabled() {
 		for _, job := range jobs {
 			added, err := applyRevision(true, state, job.ref, job.revision, rolloutsv1alpha1.DryRunStageWave, waveNo, func() error {
@@ -674,22 +677,24 @@ func (r *CompositionRolloutReconciler) promoteWave(
 		}
 	}
 
-	state.Wave.Current++
-	if state.Wave.Total == 0 {
-		state.Wave.Total = r.waveTotal(len(fleet.pendingWave), cr.Spec.Waves.BatchSize)
+	waveStatus = state.EnsureWave()
+	waveStatus.Current++
+	if waveStatus.Total == 0 {
+		waveStatus.Total = r.waveTotal(len(fleet.pendingWave), cr.Spec.Waves.BatchSize)
 	}
+	waveStatus.Selected = candidatesToRefs(batchRoots)
 	now := metav1.Now()
 	end := metav1.NewTime(now.Add(cr.Spec.Waves.WaveSoak.Duration))
-	state.Wave.WaveEndsAt = &end
+	waveStatus.WaveEndsAt = &end
 	if cc.recorder != nil {
-		cc.recorder.Eventf(cr, "Normal", "WaveStarted", "composition %s wave %d", target.Name, state.Wave.Current)
+		cc.recorder.Eventf(cr, "Normal", "WaveStarted", "composition %s wave %d", target.Name, waveStatus.Current)
 	}
 	rolloutLogger(ctx, cc, cr, target.Name).Info("wave started", append([]any{
-		"waveSize", len(wave),
-		"remainingPending", len(fleet.pendingWave) - len(wave),
+		"waveSize", len(batchRoots),
+		"remainingPending", len(fleet.pendingWave) - len(batchRoots),
 		"waveEndsAt", end.Format(time.RFC3339),
 		"ordering", string(cr.Spec.EffectiveOrdering()),
-	}, managedLogValues(state, len(fleet.pendingWave)-len(wave))...)...)
+	}, managedLogValues(state, len(fleet.pendingWave)-len(batchRoots))...)...)
 	return nil
 }
 

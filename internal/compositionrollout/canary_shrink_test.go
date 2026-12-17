@@ -64,7 +64,7 @@ func TestReconcileCanaryShrinkPartial(t *testing.T) {
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Composition: "platformdb",
 		Phase:       rolloutsv1alpha1.PhaseCanarying,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{
 				{Namespace: "ns", Name: "keep"},
 				{Namespace: "ns", Name: "gone"},
@@ -77,7 +77,7 @@ func TestReconcileCanaryShrinkPartial(t *testing.T) {
 	if r.reconcileCanaryShrink(context.Background(), cc, cr, rolloutsv1alpha1.CompositionTarget{Name: "platformdb"}, state, index, gvk) {
 		t.Fatal("expected continue after partial shrink")
 	}
-	if len(state.Canary.Selected) != 1 || state.Canary.Selected[0].Name != "keep" {
+	if len(state.CanarySelected()) != 1 || state.CanarySelected()[0].Name != "keep" {
 		t.Fatalf("selected = %#v", state.Canary.Selected)
 	}
 	if state.Phase != rolloutsv1alpha1.PhaseCanarying {
@@ -94,7 +94,7 @@ func TestReconcileCanaryShrinkEmptyPauses(t *testing.T) {
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Composition: "platformdb",
 		Phase:       rolloutsv1alpha1.PhaseSoaking,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "gone"}},
 		},
 	}
@@ -111,7 +111,7 @@ func TestReconcileCanaryShrinkEmptyPauses(t *testing.T) {
 	if state.PauseReason == nil || state.PauseReason.Reason != rolloutsv1alpha1.PauseReasonCanarySetEmpty {
 		t.Fatalf("pauseReason = %#v", state.PauseReason)
 	}
-	if len(state.Canary.Selected) != 0 {
+	if len(state.CanarySelected()) != 0 {
 		t.Fatalf("selected = %#v", state.Canary.Selected)
 	}
 }
@@ -129,7 +129,7 @@ func TestReconcileCanaryShrinkEmptyKeepsSuspended(t *testing.T) {
 			Reason:  rolloutsv1alpha1.PauseReasonSuspended,
 			Message: "spec.suspend is true",
 		},
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{{Name: "gone"}},
 		},
 	}
@@ -140,7 +140,7 @@ func TestReconcileCanaryShrinkEmptyKeepsSuspended(t *testing.T) {
 	if state.PauseReason.Reason != rolloutsv1alpha1.PauseReasonSuspended {
 		t.Fatalf("pauseReason = %#v", state.PauseReason)
 	}
-	if len(state.Canary.Selected) != 0 {
+	if len(state.CanarySelected()) != 0 {
 		t.Fatalf("selected = %#v", state.Canary.Selected)
 	}
 }
@@ -149,7 +149,7 @@ func TestEvaluateCanaryPatchStateAfterShrink(t *testing.T) {
 	t.Parallel()
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhaseCanarying,
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected: []rolloutsv1alpha1.XRRef{
 				{Namespace: "ns", Name: "alive"},
 				{Namespace: "ns", Name: "ghost"},
@@ -163,7 +163,7 @@ func TestEvaluateCanaryPatchStateAfterShrink(t *testing.T) {
 	managed := []unstructured.Unstructured{*alive}
 	index := observeManaged(managed, state, "rev-2", false).byKey
 	kept, _ := shrinkCanarySelected(state.Canary.Selected, index)
-	state.Canary.Selected = kept
+	state.EnsureCanary().Selected = kept
 
 	cr := &rolloutsv1alpha1.CompositionRollout{}
 	in := observedHealth(cr, state, managed, "rev-2")

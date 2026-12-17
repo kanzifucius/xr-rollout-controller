@@ -52,10 +52,11 @@ func managedLogValues(state *rolloutsv1alpha1.CompositionRolloutState, pending i
 		"sourceRevision", state.SourceRevision.Name,
 		"dryRun", state.DryRun != nil && state.DryRun.Active,
 	}
-	if n := len(state.Canary.Selected); n > 0 {
-		vals = append(vals, "canaryXRs", n, "canaryHealthy", state.Canary.Healthy, "canaryUnhealthy", state.Canary.Unhealthy)
+	if n := len(state.CanarySelected()); n > 0 {
+		c := state.EnsureCanary()
+		vals = append(vals, "canaryXRs", n, "canaryHealthy", c.Healthy, "canaryUnhealthy", c.Unhealthy)
 	}
-	if state.Wave.Current > 0 || state.Wave.Total > 0 {
+	if state.Wave != nil && (state.Wave.Current > 0 || state.Wave.Total > 0) {
 		vals = append(vals, "wave", state.Wave.Current, "waveTotal", state.Wave.Total)
 	}
 	if state.PauseReason != nil {

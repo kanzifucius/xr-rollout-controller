@@ -92,12 +92,12 @@ func TestDeliveriesPhaseWaveAndTrigger(t *testing.T) {
 			Name:     "db-1",
 			Revision: 1,
 		},
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected:  []rolloutsv1alpha1.XRRef{{Name: "a"}, {Name: "b"}},
 			Healthy:   2,
 			Unhealthy: 0,
 		},
-		Wave: rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
+		Wave: &rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
 		AcknowledgedTriggers: []rolloutsv1alpha1.AcknowledgedTrigger{{
 			Action:   rolloutsv1alpha1.TriggerStart,
 			Revision: "db-1",
@@ -119,12 +119,12 @@ func TestDeliveriesPhaseWaveAndTrigger(t *testing.T) {
 			Revision: 1,
 		},
 		PauseReason: &rolloutsv1alpha1.PauseReason{Reason: "WaveUnhealthy", Message: "wave failed"},
-		Canary: rolloutsv1alpha1.CanaryStatus{
+		Canary: &rolloutsv1alpha1.CanaryStatus{
 			Selected:  []rolloutsv1alpha1.XRRef{{Name: "a"}, {Name: "b"}},
 			Healthy:   1,
 			Unhealthy: 1,
 		},
-		Wave:                 rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
+		Wave:                 &rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
 		AcknowledgedTriggers: append(append([]rolloutsv1alpha1.AcknowledgedTrigger{}, before[0].AcknowledgedTriggers...), ack),
 	}}
 
@@ -158,14 +158,14 @@ func TestDeliveriesCarryCycleChange(t *testing.T) {
 	before := []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition: "db",
 		Phase:       rolloutsv1alpha1.PhasePromoting,
-		Wave:        rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
+		Wave:        &rolloutsv1alpha1.WaveStatus{Current: 1, Total: 4},
 	}}
 	after := []rolloutsv1alpha1.CompositionRolloutState{{
 		Composition:  "db",
 		Phase:        rolloutsv1alpha1.PhasePaused,
 		ChangeNumber: "CHG0012345",
 		Metadata:     meta,
-		Wave:         rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
+		Wave:         &rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
 		AcknowledgedTriggers: []rolloutsv1alpha1.AcknowledgedTrigger{{
 			Action:   rolloutsv1alpha1.TriggerApprove,
 			Revision: "db-1",
@@ -195,13 +195,15 @@ func TestDeliveriesSkipsUnchangedAndWaveDecrease(t *testing.T) {
 	state := rolloutsv1alpha1.CompositionRolloutState{
 		Composition: "db",
 		Phase:       rolloutsv1alpha1.PhasePromoting,
-		Wave:        rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
+		Wave:        &rolloutsv1alpha1.WaveStatus{Current: 2, Total: 4},
 	}
 	if got := Deliveries([]rolloutsv1alpha1.CompositionRolloutState{state}, []rolloutsv1alpha1.CompositionRolloutState{state}); len(got) != 0 {
 		t.Fatalf("unchanged deliveries = %d", len(got))
 	}
 	reset := state
-	reset.Wave.Current = 0
+	if reset.Wave != nil {
+		reset.Wave.Current = 0
+	}
 	if got := Deliveries([]rolloutsv1alpha1.CompositionRolloutState{state}, []rolloutsv1alpha1.CompositionRolloutState{reset}); len(got) != 0 {
 		t.Fatalf("wave decrease deliveries = %d", len(got))
 	}
