@@ -47,6 +47,9 @@ var scenarioCases = []struct {
 	{"a dry run auto-promotes in status and does not write XRs", dryRunAutoPromotes},
 	{"a dry run waits for Approve and does not write XRs", dryRunAwaitsApproval},
 	{"a dry run pauses an unhealthy canary and does not write XRs", dryRunUnhealthyCanary},
+	{"OwnerTree canary root patches the dependent tree", ownerTreeCanaryUpdatesTree},
+	{"Flat ordering keeps per-XR canary selection", flatOrderingCanary},
+	{"suspend pauses every composition until cleared", suspendPausesUntilCleared},
 }
 
 var _ = Describe("preventative scenarios", Ordered, ContinueOnFailure, Label("scenarios"), func() {
@@ -442,6 +445,85 @@ func dryRunUnhealthyCanary() {
 	Expect(st.PhaseBeforePause).To(Equal(rolloutsv1alpha1.PhaseCanarying))
 	for _, name := range f.xrs {
 		assertUnchangedXR(f, name, before)
+	}
+}
+
+func ownerTreeCanaryUpdatesTree() {
+	f := seedFleet("owner-tree-canary", []xrSpec{
+		{name: "root"},
+		{name: "child", ownerName: "root"},
+		{name: "other"},
+	})
+	before := snapshotFleet(f)
+	applyRollout(f, rolloutSpec{
+		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
+		count:    1,
+		soak:     "3s",
+		ordering: string(rolloutsv1alpha1.FleetOrderingOwnerTree),
+		dev:      string(rolloutsv1alpha1.PromotionAutoPromote),
+		waveSoak: "2s",
+	})
+	st := waitState(f, 3*time.Minute, func(st rolloutsv1alpha1.CompositionRolloutState) bool {
+		return st.Phase == rolloutsv1alpha1.PhaseSoaking ||
+			st.Phase == rolloutsv1alpha1.PhaseAwaitingApproval ||
+			st.Phase == rolloutsv1alpha1.PhasePromoting ||
+			st.Phase == rolloutsv1alpha1.PhaseIdle ||
+			st.Phase == rolloutsv1alpha1.PhaseCompleted
+	})
+	Expect(st.Canary.Selected).To(HaveLen(1))
+	canary := st.Canary.Selected[0].Name
+	Expect(canary).To(BeElementOf("root", "other"))
+	if canary == "root" {
+		assertRevisionWrite(f, "root", f.target, before)
+		assertRevisionWrite(f, "child", f.target, before)
+		assertUnchangedXR(f, "other", before)
+	} else {
+		assertRevisionWrite(f, "other", f.target, before)
+		assertUnchangedXR(f, "root", before)
+		assertUnchangedXR(f, "child", before)
+	}
+	waitFinished(f)
+	for _, name := range f.xrs {
+		assertRevisionWrite(f, name, f.target, before)
+	}
+}
+
+func flatOrderingCanary() {
+	f := seedFleet("flat-ordering", []xrSpec{
+		{name: "a", canary: true},
+		{name: "b"},
+		{name: "c"},
+	})
+	before := snapshotFleet(f)
+	applyRollout(f, rolloutSpec{
+		strategy: string(rolloutsv1alpha1.CanaryStrategyLabelSelector),
+		ordering: string(rolloutsv1alpha1.FleetOrderingFlat),
+		soak:     "3s",
+	})
+	st := waitPhase(f, rolloutsv1alpha1.PhaseAwaitingApproval)
+	Expect(selectedKeys(st)).To(Equal(xrKeys(f.ns, "a")))
+	assertRevisionWrite(f, "a", f.target, before)
+	assertUnchangedXR(f, "b", before)
+	assertUnchangedXR(f, "c", before)
+}
+
+func suspendPausesUntilCleared() {
+	f := seedFleet("suspend-gate", []xrSpec{{name: "a"}, {name: "b"}})
+	before := snapshotFleet(f)
+	applyRollout(f, rolloutSpec{
+		strategy: string(rolloutsv1alpha1.CanaryStrategyCount),
+		count:    1,
+		soak:     "3s",
+		suspend:  true,
+		dev:      string(rolloutsv1alpha1.PromotionAutoPromote),
+	})
+	waitPaused(f, rolloutsv1alpha1.PauseReasonSuspended)
+	assertUnchangedXR(f, "a", before)
+	assertUnchangedXR(f, "b", before)
+	unsuspend(f.rollout)
+	waitFinished(f)
+	for _, name := range f.xrs {
+		assertRevisionWrite(f, name, f.target, before)
 	}
 }
 

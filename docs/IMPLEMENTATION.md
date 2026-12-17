@@ -9,7 +9,7 @@ Maps to the design milestones in [xr-rollout-controller-plan.md](xr-rollout-cont
 | **M3 — Soak & pause** | Done | Ready/Synced soak evaluation, soak timers via `RequeueAfter`, pause conditions/events, no writes while paused |
 | **M4 — Triggers & promotion gate** | Done | `spec.triggers` consumption/ack, `--environment` + promotion map, AwaitingApproval / Resume / Abort |
 | **M5 — Waves & scale** | Done (initial) | Batch size (int/%), concurrent patch cap, wave soak, predicates + 30s requeue backstop, metrics |
-| **M6 — Production polish** | Partial | Sample admission policy + aggregate RBAC shipped; e2e matrix / runbooks still TODO |
+| **M6 — Production polish** | Partial | Sample admission policy + aggregate RBAC shipped; kind e2e scenario matrix covers main rollout features (OwnerTree/Flat, dry-run, triggers, drift); runbooks still TODO |
 
 ## Parallel work
 
