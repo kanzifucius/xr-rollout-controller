@@ -1556,7 +1556,7 @@
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a>                   Resume returns to the phase that paused
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a>                   Abort → Aborted → Idle (no rollback)
 </code></pre></div>
-<p><code>autoStart: true</code> (the default) enters <code>Canarying</code> when a newer revision appears. <code>onNewRevision: Restart</code> drops an in-flight target and starts again on the newest revision. <code>Queue</code> finishes the current rollout first.</p>
+<p><code>autoStart: true</code> (the default) enters <code>Canarying</code> when a newer revision appears. <code>onNewRevision: Restart</code> drops an in-flight target and starts again on the newest revision. <code>Queue</code> finishes the current rollout first. With OwnerTree ordering, a cycle only starts once no governed composition has published a revision for <code>spec.settleWindow</code> (default 30s; <code>0</code> disables). The controller writes the selection and pinned target revisions to status before it patches any XR; if that write fails, it patches nothing and retries.</p>
 <h2 id="managed-set-ordering">Managed-set ordering<a class="headerlink" href="#managed-set-ordering" title="Permanent link">&para;</a></h2>
 <p><code>spec.ordering</code> is <code>OwnerTree</code> (default) or <code>Flat</code>.</p>
 <table>

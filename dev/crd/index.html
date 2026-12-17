@@ -1569,6 +1569,10 @@
 <td>Start a rollout when a newer revision appears. Default <code>true</code>.</td>
 </tr>
 <tr>
+<td><code>settleWindow</code></td>
+<td>OwnerTree only. A new cycle waits until no governed composition has published a CompositionRevision for this long (default <code>30s</code>, <code>0</code> disables), so compositions that publish seconds apart are rolled out in one cycle.</td>
+</tr>
+<tr>
 <td><code>onNewRevision</code></td>
 <td><code>Restart</code> (default) abandons the current target for a newer revision. <code>Queue</code> finishes the current rollout first.</td>
 </tr>
