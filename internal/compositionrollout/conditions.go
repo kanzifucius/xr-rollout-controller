@@ -17,6 +17,8 @@ limitations under the License.
 package compositionrollout
 
 import (
+	"time"
+
 	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -33,31 +35,12 @@ func setCondition(conds *[]metav1.Condition, condType string, status metav1.Cond
 }
 
 func updateRolloutConditions(cr *rolloutsv1alpha1.CompositionRollout) {
-	progressing := false
-	awaiting := false
-	paused := false
-	succeeded := false
+	var progressing, awaiting, paused, succeeded bool
+	var pauseReason, pauseMessage, cycleMsg string
 
-	if ot := cr.Status.OwnerTree; ot != nil {
-		switch ot.Phase {
-		case rolloutsv1alpha1.PhaseCanarying,
-			rolloutsv1alpha1.PhaseSoaking,
-			rolloutsv1alpha1.PhasePromoting:
-			progressing = true
-		case rolloutsv1alpha1.PhaseAwaitingApproval:
-			progressing = true
-			awaiting = true
-		case rolloutsv1alpha1.PhasePaused:
-			paused = true
-		case rolloutsv1alpha1.PhaseCompleted:
-			succeeded = true
-		case rolloutsv1alpha1.PhaseIdle,
-			rolloutsv1alpha1.PhaseAborted,
-			"":
-		default:
-			_ = impossiblePhase(ot.Phase)
-		}
-	}
+	ownerFlags := ownerTreeConditionFlags(cr.Status.OwnerTree)
+	progressing, awaiting, paused = ownerFlags.progressing, ownerFlags.awaiting, ownerFlags.paused
+	succeeded, pauseReason, pauseMessage, cycleMsg = ownerFlags.succeeded, ownerFlags.pauseReason, ownerFlags.pauseMessage, ownerFlags.cycleMsg
 
 	for i := range cr.Status.Rollouts {
 		st := &cr.Status.Rollouts[i]
@@ -71,8 +54,13 @@ func updateRolloutConditions(cr *rolloutsv1alpha1.CompositionRollout) {
 			awaiting = true
 		case rolloutsv1alpha1.PhasePaused:
 			paused = true
+			if pauseReason == "" && st.PauseReason != nil {
+				pauseReason, pauseMessage = st.PauseReason.Reason, st.PauseReason.Message
+			}
 		case rolloutsv1alpha1.PhaseCompleted:
-			succeeded = true
+			if cr.Status.OwnerTree == nil {
+				succeeded = true
+			}
 		case rolloutsv1alpha1.PhaseIdle,
 			rolloutsv1alpha1.PhaseAborted:
 		default:
@@ -92,14 +80,29 @@ func updateRolloutConditions(cr *rolloutsv1alpha1.CompositionRollout) {
 		setCondition(&conds, rolloutsv1alpha1.ConditionAwaitingApproval, metav1.ConditionFalse, "NotWaiting", "")
 	}
 	if paused || cr.Spec.Suspend {
-		setCondition(&conds, rolloutsv1alpha1.ConditionPaused, metav1.ConditionTrue, "Paused", "Rollout paused")
+		if pauseReason == "" {
+			pauseReason = rolloutsv1alpha1.PauseReasonSuspended
+			pauseMessage = "Rollout suspended"
+		}
+		if pauseMessage == "" {
+			pauseMessage = "Rollout paused"
+		}
+		setCondition(&conds, rolloutsv1alpha1.ConditionPaused, metav1.ConditionTrue, pauseReason, pauseMessage)
 	} else {
 		setCondition(&conds, rolloutsv1alpha1.ConditionPaused, metav1.ConditionFalse, "Running", "")
 	}
 	if succeeded {
-		setCondition(&conds, rolloutsv1alpha1.ConditionSucceeded, metav1.ConditionTrue, "Completed", "At least one composition rollout completed")
+		if cycleMsg == "" {
+			cycleMsg = "At least one composition rollout completed"
+		}
+		setCondition(&conds, rolloutsv1alpha1.ConditionSucceeded, metav1.ConditionTrue, "Completed", cycleMsg)
 	} else {
 		setCondition(&conds, rolloutsv1alpha1.ConditionSucceeded, metav1.ConditionFalse, "Incomplete", "")
+	}
+	if succeeded && !progressing && !paused && !cr.Spec.Suspend {
+		setCondition(&conds, rolloutsv1alpha1.ConditionReady, metav1.ConditionTrue, "Idle", "Idle and the last cycle succeeded")
+	} else {
+		setCondition(&conds, rolloutsv1alpha1.ConditionReady, metav1.ConditionFalse, "NotReady", "Rollout is active, paused or has not completed a cycle")
 	}
 	cr.Status.Conditions = conds
 }
@@ -139,4 +142,46 @@ func impossibleOrdering(o rolloutsv1alpha1.Ordering) neverOrdering {
 	}
 	var n neverOrdering
 	return n
+}
+
+type ownerTreeFlags struct {
+	progressing, awaiting, paused, succeeded bool
+	pauseReason, pauseMessage, cycleMsg      string
+}
+
+func ownerTreeConditionFlags(ot *rolloutsv1alpha1.OwnerTreeStatus) ownerTreeFlags {
+	var f ownerTreeFlags
+	progressing, awaiting, paused, succeeded := &f.progressing, &f.awaiting, &f.paused, &f.succeeded
+	pauseReason, pauseMessage, cycleMsg := &f.pauseReason, &f.pauseMessage, &f.cycleMsg
+	if ot != nil {
+		if c := ot.Cycle; c != nil && c.Outcome == rolloutsv1alpha1.OwnerTreeOutcomeSucceeded {
+			*succeeded = true
+			*cycleMsg = "OwnerTree cycle " + c.ID + " succeeded"
+			if c.CompletedAt != nil {
+				*cycleMsg += " at " + c.CompletedAt.UTC().Format(time.RFC3339)
+			}
+		}
+		if ot.PauseReason != nil {
+			*pauseReason, *pauseMessage = ot.PauseReason.Reason, ot.PauseReason.Message
+		}
+		switch ot.Phase {
+		case rolloutsv1alpha1.PhaseCanarying,
+			rolloutsv1alpha1.PhaseSoaking,
+			rolloutsv1alpha1.PhasePromoting:
+			*progressing = true
+		case rolloutsv1alpha1.PhaseAwaitingApproval:
+			*progressing = true
+			*awaiting = true
+		case rolloutsv1alpha1.PhasePaused:
+			*paused = true
+		case rolloutsv1alpha1.PhaseCompleted,
+			rolloutsv1alpha1.PhaseIdle,
+			rolloutsv1alpha1.PhaseAborted,
+			"":
+		default:
+			_ = impossiblePhase(ot.Phase)
+		}
+	}
+
+	return f
 }

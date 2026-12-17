@@ -96,7 +96,9 @@ func (r *CompositionRolloutReconciler) buildRolloutForest(
 			out.compByKey[key] = target.Name
 			owners := u.GetOwnerReferences()
 			ownerUIDs := make([]string, 0, len(owners))
+			ownerRefs := make([]rollout.OwnerRef, 0, len(owners))
 			for _, o := range owners {
+				ownerRefs = append(ownerRefs, rollout.OwnerRef{UID: string(o.UID), Kind: o.Kind, Name: o.Name})
 				if o.UID != types.UID("") {
 					ownerUIDs = append(ownerUIDs, string(o.UID))
 				}
@@ -110,6 +112,8 @@ func (r *CompositionRolloutReconciler) buildRolloutForest(
 				Composition: target.Name,
 				APIGroup:    gvk.Group,
 				OwnerUIDs:   ownerUIDs,
+				Kind:        u.GetKind(),
+				Owners:      ownerRefs,
 			})
 		}
 	}

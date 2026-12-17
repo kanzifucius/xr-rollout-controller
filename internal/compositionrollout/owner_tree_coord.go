@@ -45,12 +45,24 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 	targets []rolloutsv1alpha1.CompositionTarget,
 	forest rolloutForest,
 ) time.Duration {
+	after := r.reconcileOwnerTreeStep(ctx, cc, cr, targets, forest)
+	ot := ensureOwnerTreeStatus(cr)
+	r.refreshOwnerTreeView(cr, ot, forest, desiredRevisions(forest))
+	return after
+}
+
+func (r *CompositionRolloutReconciler) reconcileOwnerTreeStep(
+	ctx context.Context,
+	cc clusterClients,
+	cr *rolloutsv1alpha1.CompositionRollout,
+	targets []rolloutsv1alpha1.CompositionTarget,
+	forest rolloutForest,
+) time.Duration {
 	r.refreshCompositionCounts(cr, targets, forest)
 
 	ot := ensureOwnerTreeStatus(cr)
 	desired := desiredRevisions(forest)
 	pendingRoots := pendingOwnerTreeRoots(forest, desired)
-	r.refreshOwnerTreeRootLists(ot, forest, desired, pendingRoots)
 	r.acknowledgeOwnerTreeTriggers(cc, cr, targets, ot)
 
 	if ot.Phase == "" {
@@ -77,7 +89,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 		if unhealthy > cr.Spec.Soak.MaxUnhealthy {
 			r.pauseOwnerTree(cc, cr, ot, rolloutsv1alpha1.PauseReasonCanaryUnhealthy,
 				fmt.Sprintf("%d unhealthy canary root tree(s)", unhealthy))
-			r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 			return periodicRequeue
 		}
@@ -90,7 +101,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 				cc.recorder.Eventf(cr, "Normal", "SoakStarted", "ownerTree soak until %s (%d canary root trees)", end.Format(time.RFC3339), len(selected))
 			}
 		}
-		r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 		return r.timingOwnerTreeRequeue(ot)
 
@@ -108,7 +118,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 		if failed {
 			r.pauseOwnerTree(cc, cr, ot, rolloutsv1alpha1.PauseReasonCanaryUnhealthy,
 				fmt.Sprintf("%d unhealthy canary root tree(s) during soak", unhealthy))
-			r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 			return periodicRequeue
 		}
@@ -124,7 +133,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 				ot.Phase = rolloutsv1alpha1.PhaseAwaitingApproval
 			}
 		}
-		r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 		return r.timingOwnerTreeRequeue(ot)
 
@@ -132,7 +140,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 		if ownerTreeHasApproveTrigger(cr, targets) {
 			r.enterOwnerTreePromoting(cc, cr, ot, pendingRootsAfterCanary(scopedPending, ot))
 		}
-		r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 		return periodicRequeue
 
@@ -140,7 +147,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 		return r.reconcileOwnerTreePromoting(ctx, cc, cr, targets, forest, ot, desired, scopedPending, groupOf)
 
 	case rolloutsv1alpha1.PhasePaused:
-		r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 		return periodicRequeue
 
@@ -162,6 +168,9 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeIdle(
 	groupOf func(rollout.Candidate) string,
 ) time.Duration {
 	idle := func() time.Duration {
+		if c := ot.Cycle; c != nil && c.StartedAt != nil && c.Outcome == "" {
+			finishOwnerTreeCycle(ot, rolloutsv1alpha1.OwnerTreeOutcomeSuperseded, metav1.Now())
+		}
 		clearOwnerTreeProgress(ot)
 		ot.Phase = rolloutsv1alpha1.PhaseIdle
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
@@ -183,7 +192,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeIdle(
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
 		return periodicRequeue
 	}
-	r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 	r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 	_ = r.patchRootTrees(ctx, cc, cr, forest, desired, ot.CanarySelected(), rolloutsv1alpha1.DryRunStageCanary, 0)
 	return r.timingOwnerTreeRequeue(ot)
@@ -203,7 +211,6 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 	remaining := pendingRootsAfterCanary(scopedPending, ot)
 	wave := ot.EnsureWave()
 	if wave.WaveEndsAt != nil && time.Now().Before(wave.WaveEndsAt.Time) {
-		r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), refSet(wave.Selected))
 		return r.timingOwnerTreeRequeue(ot)
 	}
@@ -216,13 +223,11 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 				r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
 				return periodicRequeue
 			}
-			r.refreshOwnerTreeRootLists(ot, forest, desired, pendingRoots)
 			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
 			_ = r.patchRootTrees(ctx, cc, cr, forest, desired, ot.CanarySelected(), rolloutsv1alpha1.DryRunStageCanary, 0)
 			return r.timingOwnerTreeRequeue(ot)
 		}
 		r.completeOwnerTree(cc, cr, ot)
-		r.refreshOwnerTreeRootLists(ot, forest, desired, nil)
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
 		r.pruneEmptyOwnerTreeRollouts(cr)
 		return periodicRequeue
@@ -241,12 +246,11 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 	wave.WaveEndsAt = &end
 	if cc.recorder != nil {
 		msg := fmt.Sprintf("ownerTree wave %d (%d root trees)", wave.Current, len(next))
-		if ot.CurrentGroup != "" {
-			msg = fmt.Sprintf("ownerTree wave %d for group %s (%d root trees)", wave.Current, ot.CurrentGroup, len(next))
+		if currentGroup(ot) != "" {
+			msg = fmt.Sprintf("ownerTree wave %d for group %s (%d root trees)", wave.Current, currentGroup(ot), len(next))
 		}
 		cc.recorder.Eventf(cr, "Normal", "WaveStarted", "%s", msg)
 	}
-	r.refreshOwnerTreeRootLists(ot, forest, desired, pendingOwnerTreeRoots(forest, desired))
 	r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), refSet(waveRefs))
 	return r.timingOwnerTreeRequeue(ot)
 }
@@ -293,6 +297,7 @@ func (r *CompositionRolloutReconciler) acknowledgeOwnerTreeTriggers(
 				outcome = rollout.TriggerOutcomeStale
 			} else {
 				ot.Phase = rolloutsv1alpha1.PhaseAborted
+				finishOwnerTreeCycle(ot, rolloutsv1alpha1.OwnerTreeOutcomeAborted, metav1.Now())
 				clearOwnerTreeProgress(ot)
 				if cc.recorder != nil {
 					cc.recorder.Eventf(cr, "Normal", "RolloutAborted", "OwnerTree rollout aborted")
@@ -382,18 +387,15 @@ func (r *CompositionRolloutReconciler) selectOwnerTreeGroup(
 ) []rollout.Candidate {
 	phases := ownerTreeGroupPhases(cr, forest, groupOf)
 	if len(phases) == 0 {
-		ot.CurrentGroup = ""
-		ot.GroupIndex = 0
+		setCurrentGroup(ot, "")
 		return pending
 	}
-	phase, idx, ok := rollout.FirstGroupPhaseWithPending(phases, pending, groupOf)
+	phase, _, ok := rollout.FirstGroupPhaseWithPending(phases, pending, groupOf)
 	if !ok {
-		ot.CurrentGroup = ""
-		ot.GroupIndex = 0
+		setCurrentGroup(ot, "")
 		return nil
 	}
-	ot.CurrentGroup = phase.Name
-	ot.GroupIndex = int32(idx)
+	setCurrentGroup(ot, phase.Name)
 	_ = r
 	return rollout.FilterCandidatesByGroup(pending, groupOf, phase)
 }
@@ -410,21 +412,19 @@ func ownerTreeScopedPending(
 	if len(phases) == 0 {
 		return pending
 	}
-	if ot.CurrentGroup != "" {
-		for i, phase := range phases {
-			if phase.Name != ot.CurrentGroup {
+	if currentGroup(ot) != "" {
+		for _, phase := range phases {
+			if phase.Name != currentGroup(ot) {
 				continue
 			}
-			ot.GroupIndex = int32(i)
 			return rollout.FilterCandidatesByGroup(pending, groupOf, phase)
 		}
 	}
-	phase, idx, ok := rollout.FirstGroupPhaseWithPending(phases, pending, groupOf)
+	phase, _, ok := rollout.FirstGroupPhaseWithPending(phases, pending, groupOf)
 	if !ok {
 		return nil
 	}
-	ot.CurrentGroup = phase.Name
-	ot.GroupIndex = int32(idx)
+	setCurrentGroup(ot, phase.Name)
 	return rollout.FilterCandidatesByGroup(pending, groupOf, phase)
 }
 
@@ -482,11 +482,12 @@ func (r *CompositionRolloutReconciler) startOwnerTreeCanary(
 	}
 
 	now := metav1.Now()
+	if ownerTreeCycleIdle(ot) {
+		beginOwnerTreeCycle(cr, ot, forest, now)
+	}
 	ot.Phase = rolloutsv1alpha1.PhaseCanarying
 	ot.PauseReason = nil
 	ot.PhaseBeforePause = ""
-	ot.StartedAt = &now
-	ot.CompletedAt = nil
 	ot.SoakEndsAt = nil
 	ot.Wave = nil
 	ot.Canary = &rolloutsv1alpha1.CanaryStatus{Selected: candidatesToRefs(selected)}
@@ -501,15 +502,15 @@ func (r *CompositionRolloutReconciler) startOwnerTreeCanary(
 
 	if cc.recorder != nil {
 		msg := fmt.Sprintf("ownerTree selected %d canary root trees", len(selected))
-		if ot.CurrentGroup != "" {
-			msg = fmt.Sprintf("ownerTree selected %d canary root trees for group %s", len(selected), ot.CurrentGroup)
+		if currentGroup(ot) != "" {
+			msg = fmt.Sprintf("ownerTree selected %d canary root trees for group %s", len(selected), currentGroup(ot))
 		}
 		cc.recorder.Eventf(cr, "Normal", "CanarySelected", "%s", msg)
 	}
 	log.FromContext(ctx).Info("ownerTree canary selected",
 		"roots", len(selected),
 		"pendingRoots", len(pendingRoots),
-		"currentGroup", ot.CurrentGroup,
+		"currentGroup", currentGroup(ot),
 		"selected", refsLog(ot.CanarySelected()),
 	)
 	return nil
@@ -525,29 +526,6 @@ func candidatesToRefs(cs []rollout.Candidate) []rolloutsv1alpha1.XRRef {
 
 func ownerTreeCanaryRootSet(ot *rolloutsv1alpha1.OwnerTreeStatus) map[string]struct{} {
 	return refSet(ot.CanarySelected())
-}
-
-func (r *CompositionRolloutReconciler) refreshOwnerTreeRootLists(
-	ot *rolloutsv1alpha1.OwnerTreeStatus,
-	forest rolloutForest,
-	desired map[string]string,
-	pending []rollout.Candidate,
-) {
-	roots := forest.forest.Roots()
-	ot.TotalRoots = int32(len(roots))
-	ot.PendingRoots = int32(len(pending))
-	ot.Pending = candidatesToRefs(pending)
-
-	actioned := make([]rolloutsv1alpha1.XRRef, 0, len(roots))
-	for _, root := range roots {
-		if treeNeedsUpdate(forest, root, desired) {
-			continue
-		}
-		actioned = append(actioned, rolloutsv1alpha1.XRRef{Namespace: root.Namespace, Name: root.Name})
-	}
-	ot.Actioned = actioned
-	ot.UpdatedRoots = int32(len(actioned))
-	_ = r
 }
 
 func (r *CompositionRolloutReconciler) pruneEmptyOwnerTreeRollouts(cr *rolloutsv1alpha1.CompositionRollout) {
@@ -606,7 +584,7 @@ func (r *CompositionRolloutReconciler) completeOwnerTree(
 ) {
 	now := metav1.Now()
 	ot.Phase = rolloutsv1alpha1.PhaseCompleted
-	ot.CompletedAt = &now
+	finishOwnerTreeCycle(ot, rolloutsv1alpha1.OwnerTreeOutcomeSucceeded, now)
 	if wave := ot.Wave; wave != nil {
 		wave.Total = wave.Current
 	}
@@ -864,8 +842,8 @@ func (r *CompositionRolloutReconciler) mirrorOwnerTreeToCompositions(
 		if !active {
 			st.Phase = rolloutsv1alpha1.PhaseIdle
 			clearCompositionProgress(st)
-			if ot.CompletedAt != nil {
-				st.CompletedAt = ot.CompletedAt
+			if ot.Cycle != nil && ot.Cycle.CompletedAt != nil {
+				st.CompletedAt = ot.Cycle.CompletedAt
 			}
 			continue
 		}
@@ -894,8 +872,8 @@ func mirrorActiveComposition(
 ) {
 	if latest.name != "" {
 		st.TargetRevision = rolloutsv1alpha1.RevisionInfo{Name: latest.name, Revision: latest.revision}
-		if st.StartedAt == nil && ot.StartedAt != nil {
-			st.StartedAt = ot.StartedAt
+		if st.StartedAt == nil && ot.Cycle != nil && ot.Cycle.StartedAt != nil {
+			st.StartedAt = ot.Cycle.StartedAt
 		}
 	}
 

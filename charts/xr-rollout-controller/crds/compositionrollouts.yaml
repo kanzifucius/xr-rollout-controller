@@ -17,14 +17,27 @@ spec:
   scope: Cluster
   versions:
   - additionalPrinterColumns:
-    - jsonPath: .status.rollouts[0].phase
+    - jsonPath: .status.ownerTree.phase
       name: Phase
+      type: string
+    - jsonPath: .status.ownerTree.cycle.stage
+      name: Stage
+      type: string
+    - jsonPath: .status.ownerTree.summary.rootsProgress
+      name: Roots
+      type: string
+    - jsonPath: .status.ownerTree.summary.healthyProgress
+      name: Healthy
+      type: string
+    - jsonPath: .status.conditions[?(@.type=="Succeeded")].status
+      name: Succeeded
       type: string
     - jsonPath: .spec.cluster
       name: Cluster
       type: string
     - jsonPath: .spec.dryRun
       name: Dry-run
+      priority: 1
       type: boolean
     - jsonPath: .metadata.creationTimestamp
       name: Age
@@ -809,22 +822,6 @@ spec:
                   OwnerTree coordinates canary, soak, and waves across every
                   governed composition. Empty when ordering is Flat.
                 properties:
-                  actioned:
-                    description: |-
-                      Actioned lists roots whose trees are already on the desired revision
-                      (finished canary or a prior wave). Stable order for humans.
-                    items:
-                      description: XRRef identifies an XR by namespace/name (namespace
-                        empty for cluster-scoped).
-                      properties:
-                        name:
-                          type: string
-                        namespace:
-                          type: string
-                      required:
-                      - name
-                      type: object
-                    type: array
                   canary:
                     description: |-
                       Canary membership is frozen roots for this OwnerTree cycle.
@@ -851,21 +848,60 @@ spec:
                         format: int32
                         type: integer
                     type: object
-                  completedAt:
-                    format: date-time
-                    type: string
-                  currentGroup:
-                    description: |-
-                      CurrentGroup is the active spec.ownerTree.groupOrder entry name (or the
-                      concrete XR API group for an unlisted trailing phase). Empty when
-                      groupOrder is unset or Idle with nothing to roll.
-                    type: string
-                  groupIndex:
-                    description: |-
-                      GroupIndex is the zero-based index of CurrentGroup in the resolved
-                      phase list (listed groups first, then unlisted groups in name order).
-                    format: int32
-                    type: integer
+                  cycle:
+                    description: Cycle is the current or last rollout cycle. It persists
+                      until the next Start.
+                    properties:
+                      completedAt:
+                        description: CompletedAt is set when the cycle finished (any
+                          outcome).
+                        format: date-time
+                        type: string
+                      currentGroup:
+                        description: |-
+                          CurrentGroup is the active spec.ownerTree.groupOrder entry name (or the
+                          concrete XR API group for an unlisted trailing phase). Empty when
+                          groupOrder is unset or nothing is rolling.
+                        type: string
+                      id:
+                        description: ID identifies the cycle (start timestamp based).
+                        type: string
+                      outcome:
+                        description: Outcome is empty while the cycle is running.
+                        enum:
+                        - Succeeded
+                        - Aborted
+                        - Superseded
+                        type: string
+                      stage:
+                        description: |-
+                          Stage is a short human label: Canary, Soak, AwaitingApproval,
+                          "Wave n/m", Paused or Done.
+                        type: string
+                      startedAt:
+                        format: date-time
+                        type: string
+                    type: object
+                  groups:
+                    description: Groups lists spec.ownerTree.groupOrder phases with
+                      progress.
+                    items:
+                      description: OwnerTreeGroupStatus is one groupOrder phase.
+                      properties:
+                        name:
+                          type: string
+                        roots:
+                          description: Roots is "updated/total" roots in this group.
+                          type: string
+                        state:
+                          description: State is Pending, Active or Done.
+                          type: string
+                      required:
+                      - name
+                      - roots
+                      - state
+                      type: object
+                    type: array
                   pauseReason:
                     description: PauseReason is set when Phase=Paused.
                     properties:
@@ -877,28 +913,9 @@ spec:
                     - message
                     - reason
                     type: object
-                  pending:
-                    description: Pending lists roots still waiting for canary or a
-                      later wave.
-                    items:
-                      description: XRRef identifies an XR by namespace/name (namespace
-                        empty for cluster-scoped).
-                      properties:
-                        name:
-                          type: string
-                        namespace:
-                          type: string
-                      required:
-                      - name
-                      type: object
-                    type: array
-                  pendingRoots:
-                    description: PendingRoots is how many roots still need a revision
-                      update in their tree.
-                    format: int32
-                    type: integer
                   phase:
-                    description: Phase of the object-wide OwnerTree rollout.
+                    description: Phase of the object-wide OwnerTree rollout. Returns
+                      to Idle after a cycle.
                     enum:
                     - Idle
                     - Canarying
@@ -921,23 +938,224 @@ spec:
                     - Completed
                     - Aborted
                     type: string
+                  roots:
+                    description: Roots lists up to 50 roots, active and unhealthy
+                      first.
+                    items:
+                      description: OwnerTreeRootStatus is one root and its child tree.
+                      properties:
+                        byComposition:
+                          items:
+                            description: OwnerTreeCompositionProgress counts one composition's
+                              members in a root tree.
+                            properties:
+                              composition:
+                                type: string
+                              healthy:
+                                format: int32
+                                type: integer
+                              members:
+                                description: Members is how many managed XRs of this
+                                  composition are in the tree.
+                                format: int32
+                                type: integer
+                              updated:
+                                format: int32
+                                type: integer
+                            required:
+                            - composition
+                            - healthy
+                            - members
+                            - updated
+                            type: object
+                          type: array
+                        composition:
+                          type: string
+                        id:
+                          description: ID is the root XR's kind, namespace, name and
+                            uid.
+                          properties:
+                            kind:
+                              type: string
+                            name:
+                              type: string
+                            namespace:
+                              type: string
+                            uid:
+                              type: string
+                          required:
+                          - name
+                          type: object
+                        members:
+                          description: OwnerTreeMemberProgress counts one root tree's
+                            members.
+                          properties:
+                            healthy:
+                              format: int32
+                              type: integer
+                            total:
+                              format: int32
+                              type: integer
+                            updated:
+                              format: int32
+                              type: integer
+                          required:
+                          - healthy
+                          - total
+                          - updated
+                          type: object
+                        ownerKind:
+                          description: OwnerKind and OwnerName name the first owner
+                            when RootReason=OwnerNotManaged.
+                          type: string
+                        ownerName:
+                          type: string
+                        rootReason:
+                          description: 'RootReason says why this XR is a root: NoOwner,
+                            OwnerNotManaged or CycleBroken.'
+                          enum:
+                          - NoOwner
+                          - OwnerNotManaged
+                          - CycleBroken
+                          type: string
+                        stage:
+                          description: Stage is Canary, Wave, Pending or Updated.
+                          type: string
+                        tree:
+                          description: Tree sizes the root's tree.
+                          properties:
+                            depth:
+                              description: Depth is the deepest level; the root is
+                                0.
+                              format: int32
+                              type: integer
+                            members:
+                              description: Members counts managed XRs in the tree
+                                at every depth, root included.
+                              format: int32
+                              type: integer
+                          required:
+                          - depth
+                          - members
+                          type: object
+                        unhealthy:
+                          description: Unhealthy samples at most 3 unhealthy members.
+                          items:
+                            description: OwnerTreeUnhealthyMember samples an XR that
+                              is not Ready and Synced.
+                            properties:
+                              composition:
+                                type: string
+                              reason:
+                                description: |-
+                                  Reason names the failing Ready/Synced condition, for example
+                                  "Ready=False (Creating)".
+                                type: string
+                              ref:
+                                description: XRRef identifies an XR by namespace/name
+                                  (namespace empty for cluster-scoped).
+                                properties:
+                                  name:
+                                    type: string
+                                  namespace:
+                                    type: string
+                                required:
+                                - name
+                                type: object
+                            required:
+                            - reason
+                            - ref
+                            type: object
+                          maxItems: 3
+                          type: array
+                        wave:
+                          description: Wave is the wave number when Stage=Wave.
+                          format: int32
+                          type: integer
+                      required:
+                      - composition
+                      - id
+                      - members
+                      - stage
+                      - tree
+                      type: object
+                    maxItems: 50
+                    type: array
+                  rootsTruncated:
+                    description: RootsTruncated is true when more roots exist than
+                      Roots lists.
+                    type: boolean
                   soakEndsAt:
                     format: date-time
                     type: string
-                  startedAt:
-                    format: date-time
-                    type: string
-                  totalRoots:
-                    description: TotalRoots is how many Manual XR roots exist in the
-                      managed set.
-                    format: int32
-                    type: integer
-                  updatedRoots:
-                    description: |-
-                      UpdatedRoots is how many roots have every managed tree member on the
-                      desired revision.
-                    format: int32
-                    type: integer
+                  summary:
+                    description: Summary aggregates roots and members.
+                    properties:
+                      healthyProgress:
+                        description: HealthyProgress is "healthy/total" members, for
+                          printcolumns.
+                        type: string
+                      members:
+                        description: OwnerTreeMemberCounts counts managed XRs across
+                          all root trees.
+                        properties:
+                          healthy:
+                            format: int32
+                            type: integer
+                          total:
+                            format: int32
+                            type: integer
+                          unmanaged:
+                            description: Unmanaged counts XRs that are not Manual
+                              and so are never patched.
+                            format: int32
+                            type: integer
+                          updated:
+                            format: int32
+                            type: integer
+                        required:
+                        - healthy
+                        - total
+                        - updated
+                        type: object
+                      roots:
+                        description: OwnerTreeRootCounts counts root trees.
+                        properties:
+                          canary:
+                            format: int32
+                            type: integer
+                          inWave:
+                            format: int32
+                            type: integer
+                          pending:
+                            format: int32
+                            type: integer
+                          total:
+                            format: int32
+                            type: integer
+                          unhealthy:
+                            description: Unhealthy counts roots with at least one
+                              member not Ready and Synced.
+                            format: int32
+                            type: integer
+                          updated:
+                            format: int32
+                            type: integer
+                        required:
+                        - canary
+                        - inWave
+                        - pending
+                        - total
+                        - unhealthy
+                        - updated
+                        type: object
+                      rootsProgress:
+                        description: RootsProgress is "updated/total" roots, for printcolumns.
+                        type: string
+                    required:
+                    - members
+                    - roots
+                    type: object
                   wave:
                     description: |-
                       Wave progress during Promoting. Nil when not promoting.

@@ -18,8 +18,10 @@ package compositionrollout
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
+	"k8s.io/apimachinery/pkg/api/meta"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -29,6 +31,8 @@ import (
 	"github.com/kanzifucius/xr-rollout-controller/internal/rollout"
 	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
+
+const compA = "comp-a"
 
 func TestPendingOwnerTreeRootsIncludesParentTrees(t *testing.T) {
 	t.Parallel()
@@ -146,33 +150,136 @@ func TestRefreshOwnerTreeRootListsActionedAndPending(t *testing.T) {
 		byKey:     map[string]*unstructured.Unstructured{},
 		compByKey: map[string]string{},
 		latestByComposition: map[string]revisionRecord{
-			"comp-a": {name: "rev-2", revision: 2},
+			compA: {name: "rev-2", revision: 2},
 		},
 	}
 	rf.stored = append(rf.stored, rootA, rootB)
 	rf.byKey["ns/a"] = &rf.stored[0]
 	rf.byKey["ns/b"] = &rf.stored[1]
-	rf.compByKey["ns/a"] = "comp-a"
-	rf.compByKey["ns/b"] = "comp-a"
+	rf.compByKey["ns/a"] = compA
+	rf.compByKey["ns/b"] = compA
 	rf.forest = rollout.BuildForest([]rollout.TreeNode{
-		{Candidate: rollout.Candidate{Namespace: "ns", Name: "a", UID: "uid-a"}, Composition: "comp-a"},
-		{Candidate: rollout.Candidate{Namespace: "ns", Name: "b", UID: "uid-b"}, Composition: "comp-a"},
+		{Candidate: rollout.Candidate{Namespace: "ns", Name: "a", UID: "uid-a"}, Composition: compA},
+		{Candidate: rollout.Candidate{Namespace: "ns", Name: "b", UID: "uid-b"}, Composition: compA},
 	})
 
-	desired := map[string]string{"comp-a": "rev-2"}
-	pending := pendingOwnerTreeRoots(rf, desired)
+	desired := map[string]string{compA: "rev-2"}
 	ot := &rolloutsv1alpha1.OwnerTreeStatus{Phase: rolloutsv1alpha1.PhaseCanarying}
 	r := &CompositionRolloutReconciler{}
-	r.refreshOwnerTreeRootLists(ot, rf, desired, pending)
+	r.refreshOwnerTreeView(&rolloutsv1alpha1.CompositionRollout{}, ot, rf, desired)
 
-	if ot.TotalRoots != 2 || ot.PendingRoots != 1 || ot.UpdatedRoots != 1 {
-		t.Fatalf("counts total=%d pending=%d updated=%d", ot.TotalRoots, ot.PendingRoots, ot.UpdatedRoots)
+	sum := ot.Summary
+	if sum == nil || sum.Roots.Total != 2 || sum.Roots.Pending != 1 || sum.Roots.Updated != 1 {
+		t.Fatalf("summary=%+v want total=2 pending=1 updated=1", sum)
 	}
-	if len(ot.Actioned) != 1 || ot.Actioned[0].Name != "a" {
-		t.Fatalf("actioned=%#v want [a]", ot.Actioned)
+	if sum.Members.Total != 2 || sum.Members.Updated != 1 || sum.RootsProgress != "1/2" {
+		t.Fatalf("members=%+v progress=%q", sum.Members, sum.RootsProgress)
 	}
-	if len(ot.Pending) != 1 || ot.Pending[0].Name != "b" {
-		t.Fatalf("pending=%#v want [b]", ot.Pending)
+	// a is on target but has no Ready/Synced conditions, so it sorts first as unhealthy.
+	if r0 := ot.Roots[0]; r0.ID.UID != "uid-a" || len(r0.Unhealthy) != 1 || r0.RootReason != "NoOwner" || r0.Tree.Members != 1 || r0.Tree.Depth != 0 ||
+		len(r0.ByComposition) != 1 || r0.ByComposition[0].Members != 1 {
+		t.Fatalf("root identity/tree=%+v", r0)
+	}
+	if len(ot.Roots) != 2 || ot.Roots[1].ID.Name != "b" || ot.Roots[1].Stage != "Pending" {
+		t.Fatalf("roots=%+v want pending b first", ot.Roots)
+	}
+}
+
+func manyRootForest(n int) rolloutForest {
+	rf := rolloutForest{
+		byKey:               map[string]*unstructured.Unstructured{},
+		compByKey:           map[string]string{},
+		latestByComposition: map[string]revisionRecord{compA: {name: "rev-2", revision: 2}},
+	}
+	nodes := make([]rollout.TreeNode, 0, n)
+	rf.stored = make([]unstructured.Unstructured, 0, n)
+	for i := 0; i < n; i++ {
+		name := fmt.Sprintf("r%03d", i)
+		x := treeManualXR(name, "uid-"+name, nil)
+		xp.SetCompositionRevisionRef(&x, "rev-1")
+		rf.stored = append(rf.stored, x)
+	}
+	for i := range rf.stored {
+		name := rf.stored[i].GetName()
+		rf.byKey["ns/"+name] = &rf.stored[i]
+		rf.compByKey["ns/"+name] = compA
+		nodes = append(nodes, rollout.TreeNode{
+			Candidate:   rollout.Candidate{Namespace: "ns", Name: name, UID: "uid-" + name},
+			Composition: compA,
+		})
+	}
+	rf.forest = rollout.BuildForest(nodes)
+	return rf
+}
+
+func TestRefreshOwnerTreeViewCapsRootsAndUnhealthy(t *testing.T) {
+	t.Parallel()
+	rf := manyRootForest(60)
+	ot := &rolloutsv1alpha1.OwnerTreeStatus{Phase: rolloutsv1alpha1.PhaseIdle}
+	r := &CompositionRolloutReconciler{}
+	r.refreshOwnerTreeView(&rolloutsv1alpha1.CompositionRollout{}, ot, rf, map[string]string{compA: "rev-2"})
+	if len(ot.Roots) != 50 || !ot.RootsTruncated {
+		t.Fatalf("roots=%d truncated=%v want 50/true", len(ot.Roots), ot.RootsTruncated)
+	}
+	if ot.Summary.Roots.Total != 60 {
+		t.Fatalf("total=%d want 60", ot.Summary.Roots.Total)
+	}
+	// Unhealthy roots (no conditions) sort first and cap their sample at 3.
+	if got := len(ot.Roots[0].Unhealthy); got != 1 {
+		t.Fatalf("unhealthy sample=%d want 1 (single-member tree)", got)
+	}
+}
+
+func TestFinishedOwnerTreeCycleKeepsOutcomeAndRevisions(t *testing.T) {
+	t.Parallel()
+	rf := manyRootForest(1)
+	cr := &rolloutsv1alpha1.CompositionRollout{
+		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
+			Ordering: rolloutsv1alpha1.OrderingOwnerTree,
+			Canary:   rolloutsv1alpha1.CanarySpec{Strategy: rolloutsv1alpha1.CanaryStrategyCount, Count: int32Ptr(1)},
+		},
+	}
+	targets := []rolloutsv1alpha1.CompositionTarget{{Name: compA}}
+	rf.revisionByComposition = map[string]string{}
+	rf.managedByComposition = map[string][]unstructured.Unstructured{compA: rf.stored}
+	rf.latestByComposition = map[string]revisionRecord{compA: {name: "rev-2", revision: 2, revisions: map[string]int64{"rev-1": 1, "rev-2": 2}}}
+	ot := ensureOwnerTreeStatus(cr)
+	r := &CompositionRolloutReconciler{}
+	cc := clusterClients{recorder: record.NewFakeRecorder(8), cluster: "local", environment: "dev"}
+	desired := map[string]string{compA: "rev-2"}
+
+	pending := pendingOwnerTreeRoots(rf, desired)
+	if err := r.startOwnerTreeCanary(context.Background(), cc, cr, ot, rf, pending, desired); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	r.mirrorOwnerTreeToCompositions(cr, targets, rf, desired, ownerTreeCanaryRootSet(ot), nil)
+	st := findCompositionState(&cr.Status, compA)
+	if st.SourceRevision.Name != "rev-1" || st.TargetRevision.Name != "rev-2" {
+		t.Fatalf("active source=%+v target=%+v", st.SourceRevision, st.TargetRevision)
+	}
+	if ot.Cycle == nil || ot.Cycle.ID == "" || ot.Cycle.Outcome != "" {
+		t.Fatalf("cycle=%+v want running with id", ot.Cycle)
+	}
+
+	r.completeOwnerTree(cc, cr, ot)
+	r.mirrorOwnerTreeToCompositions(cr, targets, rf, desired, nil, nil)
+	r.refreshOwnerTreeView(cr, ot, rf, desired)
+	updateRolloutConditions(cr)
+
+	if ot.Phase != rolloutsv1alpha1.PhaseIdle {
+		t.Fatalf("phase=%s want Idle", ot.Phase)
+	}
+	if ot.Cycle.Outcome != rolloutsv1alpha1.OwnerTreeOutcomeSucceeded || ot.Cycle.CompletedAt == nil || ot.Cycle.Stage != "Done" {
+		t.Fatalf("cycle=%+v", ot.Cycle)
+	}
+	if st.SourceRevision.Name != "rev-1" || st.TargetRevision.Name != "rev-2" || st.Phase != rolloutsv1alpha1.PhaseIdle {
+		t.Fatalf("after idle phase=%s source=%+v target=%+v", st.Phase, st.SourceRevision, st.TargetRevision)
+	}
+	for _, typ := range []string{rolloutsv1alpha1.ConditionSucceeded, rolloutsv1alpha1.ConditionReady} {
+		c := meta.FindStatusCondition(cr.Status.Conditions, typ)
+		if c == nil || c.Status != metav1.ConditionTrue {
+			t.Fatalf("condition %s=%+v want True", typ, c)
+		}
 	}
 }
 
@@ -254,8 +361,8 @@ func TestSelectOwnerTreeGroupOrderSkipsEmptyAndScopesPercent(t *testing.T) {
 	groupOf := ownerTreeRootGroupOf(rf)
 
 	scoped := r.selectOwnerTreeGroup(cr, ot, rf, pending, groupOf)
-	if ot.CurrentGroup != groupX || ot.GroupIndex != 1 {
-		t.Fatalf("currentGroup=%q index=%d want %s at 1", ot.CurrentGroup, ot.GroupIndex, groupX)
+	if currentGroup(ot) != groupX {
+		t.Fatalf("currentGroup=%q want %s", currentGroup(ot), groupX)
 	}
 	if len(scoped) != 5 {
 		t.Fatalf("scoped=%d want 5 x roots", len(scoped))
@@ -287,8 +394,8 @@ func TestSelectOwnerTreeGroupOrderSkipsEmptyAndScopesPercent(t *testing.T) {
 	}
 	pending = pendingOwnerTreeRoots(rf, desired)
 	scoped = r.selectOwnerTreeGroup(cr, ot, rf, pending, groupOf)
-	if ot.CurrentGroup != groupY || ot.GroupIndex != 2 {
-		t.Fatalf("after x: currentGroup=%q index=%d want %s at 2", ot.CurrentGroup, ot.GroupIndex, groupY)
+	if currentGroup(ot) != groupY {
+		t.Fatalf("after x: currentGroup=%q want %s", currentGroup(ot), groupY)
 	}
 	if len(scoped) != 1 || scoped[0].Name != "y0" {
 		t.Fatalf("scoped after x=%+v want [y0]", scoped)

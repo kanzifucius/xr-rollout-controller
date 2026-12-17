@@ -192,7 +192,7 @@ func (r *CompositionRolloutReconciler) finalizeStatus(
 ) error {
 	cr.Status.ObservedGeneration = cr.Generation
 	updateRolloutConditions(cr)
-	if err := updateStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
+	if err := patchStatusIfChanged(ctx, cc.apiClient(), cr, beforeStatus); err != nil {
 		return err
 	}
 	metrics.SetRollout(cc.cluster, cr, r.MetricsAggregateOnly)
@@ -200,9 +200,10 @@ func (r *CompositionRolloutReconciler) finalizeStatus(
 		return nil
 	}
 	missesBefore := slices.Clone(cr.Status.NotificationMisses)
+	notifyBase := cr.DeepCopy()
 	r.deliverNotifications(ctx, cc.apiClient(), cc.recorder, cc.cluster, cc.environment, notificationBaseline(beforeStatus, cr.Status.Rollouts), cr)
 	if !equality.Semantic.DeepEqual(missesBefore, cr.Status.NotificationMisses) {
-		if err := cc.apiClient().Status().Update(ctx, cr); err != nil {
+		if err := cc.apiClient().Status().Patch(ctx, cr, client.MergeFrom(notifyBase)); err != nil {
 			log.FromContext(ctx).Error(err, "update notification misses", "rollout", cr.Name)
 		}
 	}
@@ -260,13 +261,18 @@ func clearIdlePause(st *rolloutsv1alpha1.CompositionRolloutState, reason string)
 	st.PauseReason = nil
 }
 
-// updateStatusIfChanged skips the write when nothing changed, so an idle reconcile
-// does not bump resourceVersion and requeue itself.
-func updateStatusIfChanged(ctx context.Context, c client.Client, cr *rolloutsv1alpha1.CompositionRollout, before *rolloutsv1alpha1.CompositionRolloutStatus) error {
+// patchStatusIfChanged compares first and skips the write when nothing
+// changed, so an idle reconcile does not bump resourceVersion and requeue
+// itself. Changes go out as a merge patch of the status subresource without
+// a resourceVersion precondition, so concurrent spec edits and trigger
+// appends do not cause 409 Conflict retries.
+func patchStatusIfChanged(ctx context.Context, c client.Client, cr *rolloutsv1alpha1.CompositionRollout, before *rolloutsv1alpha1.CompositionRolloutStatus) error {
 	if equality.Semantic.DeepEqual(before, &cr.Status) {
 		return nil
 	}
-	return c.Status().Update(ctx, cr)
+	base := cr.DeepCopy()
+	base.Status = *before.DeepCopy()
+	return c.Status().Patch(ctx, cr, client.MergeFrom(base))
 }
 
 func (r *CompositionRolloutReconciler) detectOverlap(ctx context.Context, cc clusterClients, cr *rolloutsv1alpha1.CompositionRollout) (bool, string, error) {

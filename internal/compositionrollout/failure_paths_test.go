@@ -321,7 +321,7 @@ func TestFinalizeStatusSkipsWebhooksOnStatusUpdateError(t *testing.T) {
 	before := cr.Status.DeepCopy()
 	before.Rollouts[0].Phase = rolloutsv1alpha1.PhaseCanarying
 	cl := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(cr).WithObjects(cr).WithInterceptorFuncs(interceptor.Funcs{
-		SubResourceUpdate: func(context.Context, client.Client, string, client.Object, ...client.SubResourceUpdateOption) error {
+		SubResourcePatch: func(context.Context, client.Client, string, client.Object, client.Patch, ...client.SubResourcePatchOption) error {
 			return errors.New("optimistic lock conflict")
 		},
 	}).Build()

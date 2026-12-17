@@ -86,6 +86,47 @@ func TestBuildForestBreaksCycles(t *testing.T) {
 	}
 }
 
+func TestBuildForestRootReasonsAndDepth(t *testing.T) {
+	t.Parallel()
+
+	f := BuildForest([]TreeNode{
+		{Candidate: Candidate{Name: "none", UID: "n"}},
+		{Candidate: Candidate{Name: "kid", UID: "k"}, OwnerUIDs: []string{"n"}},
+		{Candidate: Candidate{Name: "grandkid", UID: "g"}, OwnerUIDs: []string{"k"}},
+		{
+			Candidate: Candidate{Name: "out", UID: "o"},
+			OwnerUIDs: []string{"x"},
+			Owners:    []OwnerRef{{UID: "x", Kind: "Widget", Name: "w1"}},
+		},
+		{Candidate: Candidate{Name: "a", UID: "a"}, OwnerUIDs: []string{"b"}},
+		{Candidate: Candidate{Name: "b", UID: "b"}, OwnerUIDs: []string{"a"}},
+	})
+	if info, ok := f.RootInfoFor("n"); !ok || info.Reason != RootNoOwner {
+		t.Fatalf("n=%+v ok=%v want NoOwner", info, ok)
+	}
+	if info, _ := f.RootInfoFor("o"); info.Reason != RootOwnerNotManaged || info.OwnerKind != "Widget" || info.OwnerName != "w1" {
+		t.Fatalf("o=%+v want OwnerNotManaged Widget/w1", info)
+	}
+	if _, ok := f.RootInfoFor("k"); ok {
+		t.Fatal("child must not be a root")
+	}
+	broken := 0
+	for _, uid := range []string{"a", "b"} {
+		if info, ok := f.RootInfoFor(uid); ok && info.Reason == RootCycleBroken {
+			broken++
+		}
+	}
+	if broken != 1 {
+		t.Fatalf("cycle-broken roots=%d want 1", broken)
+	}
+	if d := f.Depth(Candidate{UID: "n"}); d != 2 {
+		t.Fatalf("depth=%d want 2", d)
+	}
+	if d := f.Depth(Candidate{UID: "o"}); d != 0 {
+		t.Fatalf("leaf depth=%d want 0", d)
+	}
+}
+
 func TestAggregateHealth(t *testing.T) {
 	t.Parallel()
 

@@ -17,7 +17,7 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 | Ordering | Unit of work |
 |----------|--------------|
-| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout`'s managed set. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots** (across the whole object, or per `spec.ownerTree.groupOrder` entry — see below). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` (`actioned`, `pending`, `canary.selected`, `wave.selected`) and mirrored onto `status.rollouts[]` with `role: Root` / `Dependent`. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
+| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout`'s managed set. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots** (across the whole object, or per `spec.ownerTree.groupOrder` entry — see below). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` (`cycle`, `summary`, `groups`, `roots`, `canary.selected`, `wave.selected`) and mirrored onto `status.rollouts[]` with `role: Root` / `Dependent`. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
 | `Flat` | Individual XRs; each composition keeps its own independent canary, soak, and waves (legacy behaviour). |
 
 ### API-group order (`spec.ownerTree.groupOrder`)
@@ -39,12 +39,15 @@ ownerTree:
 
 | Field | Meaning |
 |-------|---------|
-| `currentGroup` / `groupIndex` | Active `groupOrder` entry (or unlisted trailing group) |
+| `phase` | Returns to `Idle` after a cycle |
+| `cycle` | `id`, `startedAt`, `completedAt`, `outcome` (`Succeeded`, `Aborted`, `Superseded`, empty while running), `stage` (`Canary`, `Soak`, `AwaitingApproval`, `Wave n/m`, `Paused`, `Done`) and `currentGroup`. It persists after the phase returns to `Idle` until the next Start, and drives the `Succeeded` and `Ready` conditions. |
+| `summary` | `roots` (`total`, `updated`, `canary`, `inWave`, `pending`, `unhealthy`) and `members` (`total`, `updated`, `healthy`, `unmanaged`), plus `rootsProgress` / `healthyProgress` strings for the printcolumns |
+| `groups[]` | One entry per `groupOrder` phase: `name`, `state` (`Pending`, `Active`, `Done`), `roots` as `updated/total` |
+| `roots[]` | Up to 50 roots, active and unhealthy first; `rootsTruncated` is true when more exist. Each has `id` (`kind`, `namespace`, `name`, `uid`), `composition`, `rootReason` (`NoOwner`, `OwnerNotManaged` with `ownerKind` / `ownerName` of the first owner, or `CycleBroken`), `stage` (`Canary`, `Wave`, `Pending`, `Updated`), `tree` (`members` at all depths, `depth` with root = 0), `members` (`total`, `updated`, `healthy`), `byComposition[]` (`composition`, `members`, `updated`, `healthy`) and up to 3 `unhealthy` samples with the Ready/Synced reason |
 | `canary.selected` | Frozen canary roots for this cycle |
 | `wave.selected` | Roots in the current wave |
-| `actioned` | Roots whose trees are already on the desired revision |
-| `pending` | Roots still waiting |
-| `totalRoots` / `pendingRoots` / `updatedRoots` | Counts for the same sets |
+
+Per-XR lists are not kept in status. The coordinator derives pending work from the live XRs, so it resumes correctly after a restart. `status.rollouts[]` keeps `sourceRevision` and `targetRevision` after the rollout returns to `Idle`. `kubectl get xrollout` shows phase, stage, roots (`updated/total`), healthy members, the `Succeeded` condition and age.
 
 When Idle and caught up, canary/wave are omitted; compositions with no Manual XRs are omitted from `rollouts[]`.
 

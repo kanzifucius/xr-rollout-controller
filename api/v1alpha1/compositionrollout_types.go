@@ -27,6 +27,7 @@ const (
 	ConditionAwaitingApproval = "AwaitingApproval"
 	ConditionPaused           = "Paused"
 	ConditionSucceeded        = "Succeeded"
+	ConditionReady            = "Ready"
 
 	PhaseIdle             RolloutPhase = "Idle"
 	PhaseCanarying        RolloutPhase = "Canarying"
@@ -541,45 +542,195 @@ type CompositionRolloutStatus struct {
 	OwnerTree *OwnerTreeStatus `json:"ownerTree,omitempty"`
 }
 
+// OwnerTreeCycleOutcome is how the last OwnerTree cycle ended.
+// +kubebuilder:validation:Enum=Succeeded;Aborted;Superseded
+type OwnerTreeCycleOutcome string
+
+const (
+	// OwnerTreeOutcomeSucceeded means every root tree reached the target revision.
+	OwnerTreeOutcomeSucceeded OwnerTreeCycleOutcome = "Succeeded"
+	// OwnerTreeOutcomeAborted means an Abort trigger ended the cycle.
+	OwnerTreeOutcomeAborted OwnerTreeCycleOutcome = "Aborted"
+	// OwnerTreeOutcomeSuperseded means a newer revision restarted the cycle.
+	OwnerTreeOutcomeSuperseded OwnerTreeCycleOutcome = "Superseded"
+)
+
+// Cycle stage values shown in the Stage printcolumn.
+const (
+	OwnerTreeStageCanary           = "Canary"
+	OwnerTreeStageSoak             = "Soak"
+	OwnerTreeStageAwaitingApproval = "AwaitingApproval"
+	OwnerTreeStageWave             = "Wave"
+	OwnerTreeStagePaused           = "Paused"
+	OwnerTreeStageDone             = "Done"
+)
+
+// OwnerTreeCycle records one OwnerTree rollout cycle (Start to completion).
+// It persists after the phase returns to Idle, until the next Start.
+type OwnerTreeCycle struct {
+	// ID identifies the cycle (start timestamp based).
+	// +optional
+	ID string `json:"id,omitempty"`
+	// +optional
+	StartedAt *metav1.Time `json:"startedAt,omitempty"`
+	// CompletedAt is set when the cycle finished (any outcome).
+	// +optional
+	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
+	// Outcome is empty while the cycle is running.
+	// +optional
+	Outcome OwnerTreeCycleOutcome `json:"outcome,omitempty"`
+	// Stage is a short human label: Canary, Soak, AwaitingApproval,
+	// "Wave n/m", Paused or Done.
+	// +optional
+	Stage string `json:"stage,omitempty"`
+	// CurrentGroup is the active spec.ownerTree.groupOrder entry name (or the
+	// concrete XR API group for an unlisted trailing phase). Empty when
+	// groupOrder is unset or nothing is rolling.
+	// +optional
+	CurrentGroup string `json:"currentGroup,omitempty"`
+}
+
+// OwnerTreeRootCounts counts root trees.
+type OwnerTreeRootCounts struct {
+	Total   int32 `json:"total"`
+	Updated int32 `json:"updated"`
+	Canary  int32 `json:"canary"`
+	InWave  int32 `json:"inWave"`
+	Pending int32 `json:"pending"`
+	// Unhealthy counts roots with at least one member not Ready and Synced.
+	Unhealthy int32 `json:"unhealthy"`
+}
+
+// OwnerTreeMemberCounts counts managed XRs across all root trees.
+type OwnerTreeMemberCounts struct {
+	Total   int32 `json:"total"`
+	Updated int32 `json:"updated"`
+	Healthy int32 `json:"healthy"`
+	// Unmanaged counts XRs that are not Manual and so are never patched.
+	// +optional
+	Unmanaged int32 `json:"unmanaged,omitempty"`
+}
+
+// OwnerTreeSummary is the aggregate view of the whole managed set.
+type OwnerTreeSummary struct {
+	Roots   OwnerTreeRootCounts   `json:"roots"`
+	Members OwnerTreeMemberCounts `json:"members"`
+	// RootsProgress is "updated/total" roots, for printcolumns.
+	// +optional
+	RootsProgress string `json:"rootsProgress,omitempty"`
+	// HealthyProgress is "healthy/total" members, for printcolumns.
+	// +optional
+	HealthyProgress string `json:"healthyProgress,omitempty"`
+}
+
+// OwnerTreeGroupStatus is one groupOrder phase.
+type OwnerTreeGroupStatus struct {
+	Name string `json:"name"`
+	// State is Pending, Active or Done.
+	State string `json:"state"`
+	// Roots is "updated/total" roots in this group.
+	Roots string `json:"roots"`
+}
+
+// OwnerTreeMemberProgress counts one root tree's members.
+type OwnerTreeMemberProgress struct {
+	Total   int32 `json:"total"`
+	Updated int32 `json:"updated"`
+	Healthy int32 `json:"healthy"`
+}
+
+// OwnerTreeCompositionProgress counts one composition's members in a root tree.
+type OwnerTreeCompositionProgress struct {
+	Composition string `json:"composition"`
+	// Members is how many managed XRs of this composition are in the tree.
+	Members int32 `json:"members"`
+	Updated int32 `json:"updated"`
+	Healthy int32 `json:"healthy"`
+}
+
+// OwnerTreeUnhealthyMember samples an XR that is not Ready and Synced.
+type OwnerTreeUnhealthyMember struct {
+	Ref         XRRef  `json:"ref"`
+	Composition string `json:"composition,omitempty"`
+	// Reason names the failing Ready/Synced condition, for example
+	// "Ready=False (Creating)".
+	Reason string `json:"reason"`
+}
+
+// OwnerTreeRootID identifies a root XR.
+type OwnerTreeRootID struct {
+	Kind      string `json:"kind,omitempty"`
+	Namespace string `json:"namespace,omitempty"`
+	Name      string `json:"name"`
+	UID       string `json:"uid,omitempty"`
+}
+
+// OwnerTreeShape sizes one root tree.
+type OwnerTreeShape struct {
+	// Members counts managed XRs in the tree at every depth, root included.
+	Members int32 `json:"members"`
+	// Depth is the deepest level; the root is 0.
+	Depth int32 `json:"depth"`
+}
+
+// OwnerTreeRootStatus is one root and its child tree.
+type OwnerTreeRootStatus struct {
+	// ID is the root XR's kind, namespace, name and uid.
+	ID          OwnerTreeRootID `json:"id"`
+	Composition string          `json:"composition"`
+	// RootReason says why this XR is a root: NoOwner, OwnerNotManaged or CycleBroken.
+	// +kubebuilder:validation:Enum=NoOwner;OwnerNotManaged;CycleBroken
+	// +optional
+	RootReason string `json:"rootReason,omitempty"`
+	// OwnerKind and OwnerName name the first owner when RootReason=OwnerNotManaged.
+	// +optional
+	OwnerKind string `json:"ownerKind,omitempty"`
+	// +optional
+	OwnerName string `json:"ownerName,omitempty"`
+	// Tree sizes the root's tree.
+	Tree OwnerTreeShape `json:"tree"`
+	// Stage is Canary, Wave, Pending or Updated.
+	Stage string `json:"stage"`
+	// Wave is the wave number when Stage=Wave.
+	// +optional
+	Wave          int32                          `json:"wave,omitempty"`
+	Members       OwnerTreeMemberProgress        `json:"members"`
+	ByComposition []OwnerTreeCompositionProgress `json:"byComposition,omitempty"`
+	// Unhealthy samples at most 3 unhealthy members.
+	// +kubebuilder:validation:MaxItems=3
+	// +optional
+	Unhealthy []OwnerTreeUnhealthyMember `json:"unhealthy,omitempty"`
+}
+
 // OwnerTreeStatus is the OwnerTree coordinator for one CompositionRollout.
 // Canary.Selected lists frozen roots; each root upgrades with its child tree.
+// Per-XR detail stays out of status; the coordinator derives pending work
+// from the live XRs, so it resumes correctly after a restart.
 type OwnerTreeStatus struct {
-	// Phase of the object-wide OwnerTree rollout.
+	// Phase of the object-wide OwnerTree rollout. Returns to Idle after a cycle.
 	// +optional
 	Phase RolloutPhase `json:"phase,omitempty"`
 
-	// TotalRoots is how many Manual XR roots exist in the managed set.
+	// Cycle is the current or last rollout cycle. It persists until the next Start.
 	// +optional
-	TotalRoots int32 `json:"totalRoots,omitempty"`
+	Cycle *OwnerTreeCycle `json:"cycle,omitempty"`
 
-	// PendingRoots is how many roots still need a revision update in their tree.
+	// Summary aggregates roots and members.
 	// +optional
-	PendingRoots int32 `json:"pendingRoots,omitempty"`
+	Summary *OwnerTreeSummary `json:"summary,omitempty"`
 
-	// UpdatedRoots is how many roots have every managed tree member on the
-	// desired revision.
+	// Groups lists spec.ownerTree.groupOrder phases with progress.
 	// +optional
-	UpdatedRoots int32 `json:"updatedRoots,omitempty"`
+	Groups []OwnerTreeGroupStatus `json:"groups,omitempty"`
 
-	// Actioned lists roots whose trees are already on the desired revision
-	// (finished canary or a prior wave). Stable order for humans.
+	// Roots lists up to 50 roots, active and unhealthy first.
+	// +kubebuilder:validation:MaxItems=50
 	// +optional
-	Actioned []XRRef `json:"actioned,omitempty"`
+	Roots []OwnerTreeRootStatus `json:"roots,omitempty"`
 
-	// Pending lists roots still waiting for canary or a later wave.
+	// RootsTruncated is true when more roots exist than Roots lists.
 	// +optional
-	Pending []XRRef `json:"pending,omitempty"`
-
-	// CurrentGroup is the active spec.ownerTree.groupOrder entry name (or the
-	// concrete XR API group for an unlisted trailing phase). Empty when
-	// groupOrder is unset or Idle with nothing to roll.
-	// +optional
-	CurrentGroup string `json:"currentGroup,omitempty"`
-
-	// GroupIndex is the zero-based index of CurrentGroup in the resolved
-	// phase list (listed groups first, then unlisted groups in name order).
-	// +optional
-	GroupIndex int32 `json:"groupIndex,omitempty"`
+	RootsTruncated bool `json:"rootsTruncated,omitempty"`
 
 	// Canary membership is frozen roots for this OwnerTree cycle.
 	// Nil when Idle (no active canary).
@@ -600,11 +751,7 @@ type OwnerTreeStatus struct {
 	PhaseBeforePause RolloutPhase `json:"phaseBeforePause,omitempty"`
 
 	// +optional
-	StartedAt *metav1.Time `json:"startedAt,omitempty"`
-	// +optional
 	SoakEndsAt *metav1.Time `json:"soakEndsAt,omitempty"`
-	// +optional
-	CompletedAt *metav1.Time `json:"completedAt,omitempty"`
 }
 
 // CompositionRole describes how a composition participates under OwnerTree.
@@ -794,9 +941,13 @@ type AcknowledgedTrigger struct {
 // +kubebuilder:object:root=true
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=xrollout
-// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.rollouts[0].phase`
+// +kubebuilder:printcolumn:name="Phase",type=string,JSONPath=`.status.ownerTree.phase`
+// +kubebuilder:printcolumn:name="Stage",type=string,JSONPath=`.status.ownerTree.cycle.stage`
+// +kubebuilder:printcolumn:name="Roots",type=string,JSONPath=`.status.ownerTree.summary.rootsProgress`
+// +kubebuilder:printcolumn:name="Healthy",type=string,JSONPath=`.status.ownerTree.summary.healthyProgress`
+// +kubebuilder:printcolumn:name="Succeeded",type=string,JSONPath=`.status.conditions[?(@.type=="Succeeded")].status`
 // +kubebuilder:printcolumn:name="Cluster",type=string,JSONPath=`.spec.cluster`
-// +kubebuilder:printcolumn:name="Dry-run",type=boolean,JSONPath=`.spec.dryRun`
+// +kubebuilder:printcolumn:name="Dry-run",type=boolean,JSONPath=`.spec.dryRun`,priority=1
 // +kubebuilder:printcolumn:name="Age",type="date",JSONPath=".metadata.creationTimestamp"
 
 // CompositionRollout is the Schema for the compositionrollouts API.

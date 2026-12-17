@@ -26,8 +26,6 @@ func clearCompositionProgress(st *rolloutsv1alpha1.CompositionRolloutState) {
 	st.SoakEndsAt = nil
 	st.PauseReason = nil
 	st.PhaseBeforePause = ""
-	st.TargetRevision = rolloutsv1alpha1.RevisionInfo{}
-	st.SourceRevision = rolloutsv1alpha1.RevisionInfo{}
 }
 
 func clearOwnerTreeProgress(ot *rolloutsv1alpha1.OwnerTreeStatus) {
@@ -36,7 +34,5 @@ func clearOwnerTreeProgress(ot *rolloutsv1alpha1.OwnerTreeStatus) {
 	ot.SoakEndsAt = nil
 	ot.PauseReason = nil
 	ot.PhaseBeforePause = ""
-	ot.StartedAt = nil
-	ot.CurrentGroup = ""
-	ot.GroupIndex = 0
+	setCurrentGroup(ot, "")
 }
