@@ -1569,7 +1569,7 @@
 <tbody>
 <tr>
 <td><code>OwnerTree</code></td>
-<td>A <strong>root</strong> Manual XR whose <code>ownerReferences</code> do not point at another Manual XR in this <code>CompositionRollout</code>'s managed set. Canary <code>Count</code> / <code>Percent</code>, wave <code>batchSize</code>, and soak <code>maxUnhealthy</code> count <strong>roots</strong> (across the whole object, or per <code>spec.ownerTree.groupOrder</code> entry — see below). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on <code>status.ownerTree</code> (<code>actioned</code>, <code>pending</code>, <code>canary.selected</code>, <code>wave.selected</code>) and mirrored onto <code>status.rollouts[]</code> with <code>role: Root</code> / <code>Dependent</code>. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded.</td>
+<td>A <strong>root</strong> Manual XR whose <code>ownerReferences</code> do not point at another Manual XR in this <code>CompositionRollout</code>'s managed set. Canary <code>Count</code> / <code>Percent</code>, wave <code>batchSize</code>, and soak <code>maxUnhealthy</code> count <strong>roots</strong> (across the whole object, or per <code>spec.ownerTree.groupOrder</code> entry — see below). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on <code>status.ownerTree</code> (<code>cycle</code>, <code>summary</code>, <code>groups</code>, <code>roots</code>, <code>canary.selected</code>, <code>wave.selected</code>) and mirrored onto <code>status.rollouts[]</code> with <code>role: Root</code> / <code>Dependent</code>. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded.</td>
 </tr>
 <tr>
 <td><code>Flat</code></td>
@@ -1597,8 +1597,24 @@
 </thead>
 <tbody>
 <tr>
-<td><code>currentGroup</code> / <code>groupIndex</code></td>
-<td>Active <code>groupOrder</code> entry (or unlisted trailing group)</td>
+<td><code>phase</code></td>
+<td>Returns to <code>Idle</code> after a cycle</td>
+</tr>
+<tr>
+<td><code>cycle</code></td>
+<td><code>id</code>, <code>startedAt</code>, <code>completedAt</code>, <code>outcome</code> (<code>Succeeded</code>, <code>Aborted</code>, <code>Superseded</code>, empty while running), <code>stage</code> (<code>Canary</code>, <code>Soak</code>, <code>AwaitingApproval</code>, <code>Wave n/m</code>, <code>Paused</code>, <code>Done</code>) and <code>currentGroup</code>. It persists after the phase returns to <code>Idle</code> until the next Start, and drives the <code>Succeeded</code> and <code>Ready</code> conditions.</td>
+</tr>
+<tr>
+<td><code>summary</code></td>
+<td><code>roots</code> (<code>total</code>, <code>updated</code>, <code>canary</code>, <code>inWave</code>, <code>pending</code>, <code>unhealthy</code>) and <code>members</code> (<code>total</code>, <code>updated</code>, <code>healthy</code>, <code>unmanaged</code>), plus <code>rootsProgress</code> / <code>healthyProgress</code> strings for the printcolumns</td>
+</tr>
+<tr>
+<td><code>groups[]</code></td>
+<td>One entry per <code>groupOrder</code> phase: <code>name</code>, <code>state</code> (<code>Pending</code>, <code>Active</code>, <code>Done</code>), <code>roots</code> as <code>updated/total</code></td>
+</tr>
+<tr>
+<td><code>roots[]</code></td>
+<td>Up to 50 roots, active and unhealthy first; <code>rootsTruncated</code> is true when more exist. Each has <code>id</code> (<code>kind</code>, <code>namespace</code>, <code>name</code>, <code>uid</code>), <code>composition</code>, <code>rootReason</code> (<code>NoOwner</code>, <code>OwnerNotManaged</code> with <code>ownerKind</code> / <code>ownerName</code> of the first owner, or <code>CycleBroken</code>), <code>stage</code> (<code>Canary</code>, <code>Wave</code>, <code>Pending</code>, <code>Updated</code>), <code>tree</code> (<code>members</code> at all depths, <code>depth</code> with root = 0), <code>members</code> (<code>total</code>, <code>updated</code>, <code>healthy</code>), <code>byComposition[]</code> (<code>composition</code>, <code>members</code>, <code>updated</code>, <code>healthy</code>) and up to 3 <code>unhealthy</code> samples with the Ready/Synced reason</td>
 </tr>
 <tr>
 <td><code>canary.selected</code></td>
@@ -1608,20 +1624,9 @@
 <td><code>wave.selected</code></td>
 <td>Roots in the current wave</td>
 </tr>
-<tr>
-<td><code>actioned</code></td>
-<td>Roots whose trees are already on the desired revision</td>
-</tr>
-<tr>
-<td><code>pending</code></td>
-<td>Roots still waiting</td>
-</tr>
-<tr>
-<td><code>totalRoots</code> / <code>pendingRoots</code> / <code>updatedRoots</code></td>
-<td>Counts for the same sets</td>
-</tr>
 </tbody>
 </table>
+<p>Per-XR lists are not kept in status. The coordinator derives pending work from the live XRs, so it resumes correctly after a restart. <code>status.rollouts[]</code> keeps <code>sourceRevision</code> and <code>targetRevision</code> after the rollout returns to <code>Idle</code>. <code>kubectl get xrollout</code> shows phase, stage, roots (<code>updated/total</code>), healthy members, the <code>Succeeded</code> condition and age.</p>
 <p>When Idle and caught up, canary/wave are omitted; compositions with no Manual XRs are omitted from <code>rollouts[]</code>.</p>
 <h2 id="canary-selection">Canary selection<a class="headerlink" href="#canary-selection" title="Permanent link">&para;</a></h2>
 <p><code>spec.canary.strategy</code> is one of:</p>
