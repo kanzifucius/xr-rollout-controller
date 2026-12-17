@@ -862,6 +862,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Managed-set ordering">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reading-statusownertree" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading status.ownerTree
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1416,6 +1433,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Managed-set ordering">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#reading-statusownertree" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Reading status.ownerTree
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1513,7 +1547,7 @@
 <tbody>
 <tr>
 <td><code>OwnerTree</code></td>
-<td>A <strong>root</strong> Manual XR whose <code>ownerReferences</code> do not point at another Manual XR in this <code>CompositionRollout</code> fleet. Canary <code>Count</code> / <code>Percent</code>, wave <code>batchSize</code>, and soak <code>maxUnhealthy</code> count <strong>roots across the whole object</strong> (not per composition in parallel). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on <code>status.ownerTree</code> and mirrored onto <code>status.rollouts[]</code>. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded.</td>
+<td>A <strong>root</strong> Manual XR whose <code>ownerReferences</code> do not point at another Manual XR in this <code>CompositionRollout</code>'s managed set. Canary <code>Count</code> / <code>Percent</code>, wave <code>batchSize</code>, and soak <code>maxUnhealthy</code> count <strong>roots across the whole object</strong> (not per composition in parallel). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on <code>status.ownerTree</code> (<code>actioned</code>, <code>pending</code>, <code>canary.selected</code>, <code>wave.selected</code>) and mirrored onto <code>status.rollouts[]</code> with <code>role: Root</code> / <code>Dependent</code>. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded.</td>
 </tr>
 <tr>
 <td><code>Flat</code></td>
@@ -1521,6 +1555,38 @@
 </tr>
 </tbody>
 </table>
+<h3 id="reading-statusownertree">Reading <code>status.ownerTree</code><a class="headerlink" href="#reading-statusownertree" title="Permanent link">&para;</a></h3>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>canary.selected</code></td>
+<td>Frozen canary roots for this cycle</td>
+</tr>
+<tr>
+<td><code>wave.selected</code></td>
+<td>Roots in the current wave</td>
+</tr>
+<tr>
+<td><code>actioned</code></td>
+<td>Roots whose trees are already on the desired revision</td>
+</tr>
+<tr>
+<td><code>pending</code></td>
+<td>Roots still waiting</td>
+</tr>
+<tr>
+<td><code>totalRoots</code> / <code>pendingRoots</code> / <code>updatedRoots</code></td>
+<td>Counts for the same sets</td>
+</tr>
+</tbody>
+</table>
+<p>When Idle and caught up, canary/wave are omitted; compositions with no Manual XRs are omitted from <code>rollouts[]</code>.</p>
 <h2 id="canary-selection">Canary selection<a class="headerlink" href="#canary-selection" title="Permanent link">&para;</a></h2>
 <p><code>spec.canary.strategy</code> is one of:</p>
 <table>
