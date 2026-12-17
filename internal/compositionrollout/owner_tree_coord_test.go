@@ -175,3 +175,122 @@ func TestRefreshOwnerTreeRootListsActionedAndPending(t *testing.T) {
 		t.Fatalf("pending=%#v want [b]", ot.Pending)
 	}
 }
+
+func TestSelectOwnerTreeGroupOrderSkipsEmptyAndScopesPercent(t *testing.T) {
+	t.Parallel()
+
+	const compX = "x-comp"
+	const compY = "y-comp"
+	groupX := "x.bob.platform.org"
+	groupY := "y.bob.platform.org"
+
+	namesX := []string{"x0", "x1", "x2", "x3", "x4"}
+	nodes := make([]rollout.TreeNode, 0, len(namesX)+1)
+	stored := make([]unstructured.Unstructured, 0, len(namesX)+1)
+	rf := rolloutForest{
+		byKey:     map[string]*unstructured.Unstructured{},
+		compByKey: map[string]string{},
+		latestByComposition: map[string]revisionRecord{
+			compX: {name: "rev-x2", revision: 2},
+			compY: {name: "rev-y2", revision: 2},
+		},
+		revisionByComposition: map[string]string{},
+	}
+	for _, name := range namesX {
+		u := treeManualXR(name, "uid-"+name, nil)
+		xp.SetCompositionRevisionRef(&u, "rev-x1")
+		stored = append(stored, u)
+		nodes = append(nodes, rollout.TreeNode{
+			Candidate:   rollout.Candidate{Namespace: "ns", Name: name, UID: "uid-" + name},
+			Composition: compX,
+			APIGroup:    groupX,
+		})
+	}
+	y := treeManualXR("y0", "uid-y0", nil)
+	xp.SetCompositionRevisionRef(&y, "rev-y1")
+	stored = append(stored, y)
+	nodes = append(nodes, rollout.TreeNode{
+		Candidate:   rollout.Candidate{Namespace: "ns", Name: "y0", UID: "uid-y0"},
+		Composition: compY,
+		APIGroup:    groupY,
+	})
+	rf.stored = stored
+	for i := range rf.stored {
+		key := rolloutsv1alpha1.XRKey(rf.stored[i].GetNamespace(), rf.stored[i].GetName())
+		rf.byKey[key] = &rf.stored[i]
+		if rf.stored[i].GetName() == "y0" {
+			rf.compByKey[key] = compY
+		} else {
+			rf.compByKey[key] = compX
+		}
+	}
+	rf.forest = rollout.BuildForest(nodes)
+
+	desired := map[string]string{compX: "rev-x2", compY: "rev-y2"}
+	pending := pendingOwnerTreeRoots(rf, desired)
+	if len(pending) != 6 {
+		t.Fatalf("pending=%d want 6", len(pending))
+	}
+
+	cr := &rolloutsv1alpha1.CompositionRollout{
+		ObjectMeta: metav1.ObjectMeta{Name: "team"},
+		Spec: rolloutsv1alpha1.CompositionRolloutSpec{
+			Ordering: rolloutsv1alpha1.OrderingOwnerTree,
+			OwnerTree: &rolloutsv1alpha1.OwnerTreeSpec{
+				GroupOrder: []rolloutsv1alpha1.OwnerTreeGroupOrder{
+					{Name: "missing.example.org"},
+					{Name: groupX},
+					{Name: groupY},
+				},
+			},
+			Canary: rolloutsv1alpha1.CanarySpec{
+				Strategy: rolloutsv1alpha1.CanaryStrategyPercent,
+				Percent:  int32Ptr(20),
+			},
+		},
+	}
+	ot := &rolloutsv1alpha1.OwnerTreeStatus{Phase: rolloutsv1alpha1.PhaseIdle}
+	r := &CompositionRolloutReconciler{}
+	groupOf := ownerTreeRootGroupOf(rf)
+
+	scoped := r.selectOwnerTreeGroup(cr, ot, rf, pending, groupOf)
+	if ot.CurrentGroup != groupX || ot.GroupIndex != 1 {
+		t.Fatalf("currentGroup=%q index=%d want %s at 1", ot.CurrentGroup, ot.GroupIndex, groupX)
+	}
+	if len(scoped) != 5 {
+		t.Fatalf("scoped=%d want 5 x roots", len(scoped))
+	}
+	for _, c := range scoped {
+		if c.Name == "y0" {
+			t.Fatalf("y root should not be in x scope: %+v", scoped)
+		}
+	}
+
+	cc := clusterClients{recorder: record.NewFakeRecorder(4), cluster: "local", environment: "dev"}
+	if err := r.startOwnerTreeCanary(context.Background(), cc, cr, ot, rf, scoped, desired); err != nil {
+		t.Fatalf("startOwnerTreeCanary: %v", err)
+	}
+	// ceil(5*20%) = 1 from x roots only
+	if len(ot.CanarySelected()) != 1 {
+		t.Fatalf("selected=%d want 1", len(ot.CanarySelected()))
+	}
+	if ot.CanarySelected()[0].Name == "y0" {
+		t.Fatal("canary must not pick y while x is active")
+	}
+
+	// Simulate x finished: all x on target, y still pending.
+	for i := range rf.stored {
+		if rf.stored[i].GetName() == "y0" {
+			continue
+		}
+		xp.SetCompositionRevisionRef(&rf.stored[i], "rev-x2")
+	}
+	pending = pendingOwnerTreeRoots(rf, desired)
+	scoped = r.selectOwnerTreeGroup(cr, ot, rf, pending, groupOf)
+	if ot.CurrentGroup != groupY || ot.GroupIndex != 2 {
+		t.Fatalf("after x: currentGroup=%q index=%d want %s at 2", ot.CurrentGroup, ot.GroupIndex, groupY)
+	}
+	if len(scoped) != 1 || scoped[0].Name != "y0" {
+		t.Fatalf("scoped after x=%+v want [y0]", scoped)
+	}
+}

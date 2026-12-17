@@ -108,6 +108,7 @@ func (r *CompositionRolloutReconciler) buildRolloutForest(
 					UID:       string(u.GetUID()),
 				},
 				Composition: target.Name,
+				APIGroup:    gvk.Group,
 				OwnerUIDs:   ownerUIDs,
 			})
 		}

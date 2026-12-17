@@ -468,6 +468,49 @@ spec:
                   Flat chooses individual XRs (legacy UID-hash canary and alphabetical
                   waves). OwnerRefs outside this managed set are ignored; those XRs are roots.
                 type: string
+              ownerTree:
+                description: |-
+                  OwnerTree configures OwnerTree-only behaviour such as API-group upgrade
+                  order. Ignored when Ordering is Flat.
+                properties:
+                  groupOrder:
+                    description: |-
+                      GroupOrder lists XR API groups in upgrade priority. Roots whose XR API
+                      group matches an earlier entry finish their entire OwnerTree cycle
+                      (canary through waves) before the next entry starts. Count/Percent and
+                      wave batchSize apply to that entry's pending roots. Selecting a root
+                      still patches its full child tree (including dependents in later
+                      groups). Groups not listed run after, each as its own phase, in stable
+                      name order. An empty list keeps one forest-wide cycle. Ignored when
+                      Ordering is Flat.
+                    items:
+                      description: OwnerTreeGroupOrder names an XR API group in OwnerTree
+                        upgrade priority.
+                      properties:
+                        match:
+                          allOf:
+                          - enum:
+                            - Exact
+                            - DNSSubtree
+                          - enum:
+                            - Exact
+                            - DNSSubtree
+                          default: Exact
+                          description: |-
+                            Match controls Exact (default) or DNSSubtree matching against each
+                            root XR's API group.
+                          type: string
+                        name:
+                          description: Name is the XR API group, for example x.bob.platform.org.
+                          maxLength: 253
+                          minLength: 1
+                          type: string
+                      required:
+                      - name
+                      type: object
+                    minItems: 1
+                    type: array
+                type: object
               promotion:
                 description: PromotionSpec maps environment names to post-soak behaviour.
                 properties:
@@ -811,6 +854,18 @@ spec:
                   completedAt:
                     format: date-time
                     type: string
+                  currentGroup:
+                    description: |-
+                      CurrentGroup is the active spec.ownerTree.groupOrder entry name (or the
+                      concrete XR API group for an unlisted trailing phase). Empty when
+                      groupOrder is unset or Idle with nothing to roll.
+                    type: string
+                  groupIndex:
+                    description: |-
+                      GroupIndex is the zero-based index of CurrentGroup in the resolved
+                      phase list (listed groups first, then unlisted groups in name order).
+                    format: int32
+                    type: integer
                   pauseReason:
                     description: PauseReason is set when Phase=Paused.
                     properties:
