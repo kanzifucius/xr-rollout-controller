@@ -23,18 +23,19 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/tools/record"
+	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/client/fake"
-
-	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
-	"k8s.io/utils/ptr"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	rolloutsv1alpha1 "github.com/kanzifucius/xr-rollout-controller/api/v1alpha1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"github.com/kanzifucius/xr-rollout-controller/internal/xp"
 )
 
 const testRev2 = "rev-2"
@@ -213,3 +214,52 @@ func TestSupersededCycleIsFollowedByNewCycle(t *testing.T) {
 }
 
 func contains(s, sub string) bool { return strings.Contains(s, sub) }
+
+// Non-dry-run UCE case: the root's composition revision lands 8s after the
+// child's. Nothing is patched inside the window; afterwards the root and its
+// child both move to their new revisions in the same cycle.
+func TestOwnerTreePatchesRootAndChildTogetherAfterSettle(t *testing.T) {
+	t.Parallel()
+	const compB = "comp-b"
+	root := treeManualXR("root", "uid-root", nil)
+	child := treeManualXR("child", "uid-child", []metav1.OwnerReference{{UID: types.UID("uid-root")}})
+	xp.SetCompositionRevisionRef(&root, "rev-63")
+	xp.SetCompositionRevisionRef(&child, "rev-68")
+	rf := forestFromManagedMulti([]unstructured.Unstructured{root, child},
+		map[string]string{"ns/root": compA, "ns/child": compB},
+		map[string]string{compA: "rev-63", compB: "rev-68"})
+	now := time.Now()
+	rf.latestByComposition = map[string]revisionRecord{
+		compB: {name: "rev-69", revision: 69, publishedAt: now.Add(-12 * time.Second)},
+		compA: {name: "rev-64", revision: 64, publishedAt: now.Add(-4 * time.Second)},
+	}
+	patched := map[string]string{}
+	cl := fake.NewClientBuilder().WithInterceptorFuncs(interceptor.Funcs{
+		Patch: func(_ context.Context, _ client.WithWatch, obj client.Object, _ client.Patch, _ ...client.PatchOption) error {
+			u := obj.(*unstructured.Unstructured)
+			patched[u.GetName()] = xp.GetCompositionRevisionRef(u)
+			return nil
+		},
+	}).Build()
+	cr := settleCR()
+	cr.Spec.DryRun = nil
+	cr.Spec.Soak.Duration = metav1.Duration{Duration: time.Hour}
+	targets := []rolloutsv1alpha1.CompositionTarget{{Name: compA}, {Name: compB}}
+	r := &CompositionRolloutReconciler{}
+	cc := clusterClients{recorder: record.NewFakeRecorder(16), client: cl}
+
+	r.reconcileOwnerTreeStep(context.Background(), cc, cr, targets, rf, nil)
+	if len(patched) != 0 {
+		t.Fatalf("patched inside the settle window: %v", patched)
+	}
+
+	for comp, age := range map[string]time.Duration{compA: 40 * time.Second, compB: 48 * time.Second} {
+		rec := rf.latestByComposition[comp]
+		rec.publishedAt = now.Add(-age)
+		rf.latestByComposition[comp] = rec
+	}
+	r.reconcileOwnerTreeStep(context.Background(), cc, cr, targets, rf, nil)
+	if patched["root"] != "rev-64" || patched["child"] != "rev-69" || len(patched) != 2 {
+		t.Fatalf("patched = %v want root rev-64 and child rev-69", patched)
+	}
+}
