@@ -210,7 +210,7 @@ func (r *CompositionRolloutReconciler) refreshOwnerTreeView(
 			}
 			rs.Members.Total++
 			rs.Tree.Members++
-			bc.Members++
+			bc.Total++
 			if want := desired[comp]; want == "" || xp.GetCompositionRevisionRef(u) == want {
 				rs.Members.Updated++
 				bc.Updated++
@@ -228,9 +228,11 @@ func (r *CompositionRolloutReconciler) refreshOwnerTreeView(
 			}
 		}
 		for _, bc := range byComp {
-			rs.ByComposition = append(rs.ByComposition, *bc)
+			rs.Members.Compositions = append(rs.Members.Compositions, *bc)
 		}
-		sort.Slice(rs.ByComposition, func(i, j int) bool { return rs.ByComposition[i].Composition < rs.ByComposition[j].Composition })
+		sort.Slice(rs.Members.Compositions, func(i, j int) bool {
+			return rs.Members.Compositions[i].Composition < rs.Members.Compositions[j].Composition
+		})
 
 		needs := treeNeedsUpdate(forest, root, desired)
 		_, inCanary := canary[key]
