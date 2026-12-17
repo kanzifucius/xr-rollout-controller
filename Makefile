@@ -130,6 +130,18 @@ verify-progress: tla2tools ## TLC progress/liveness model (CompositionRolloutPro
 .PHONY: verify
 verify: verify-safety verify-progress ## Run TLC safety and progress checks.
 
+# Deterministic simulation (DST). SEEDS is a comma list; SEED_COUNT expands to 1..N.
+SEEDS ?=
+SEED_COUNT ?= 10
+
+.PHONY: sim
+sim: ## Run deterministic simulation seeds (DST). Example: make sim SEEDS=1,7,42
+	@if [ -n "$(SEEDS)" ]; then \
+		SIM_SEEDS="$(SEEDS)" go test ./internal/sim/ -run TestDSTQuickSweep -count=1 -v; \
+	else \
+		SIM_SEED_COUNT="$(SEED_COUNT)" go test ./internal/sim/ -run TestDSTQuickSweep -count=1 -v; \
+	fi
+
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 	$(GOLANGCI_LINT) run --fix

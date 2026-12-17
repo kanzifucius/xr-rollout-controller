@@ -29,9 +29,11 @@ internal/metrics/            Prometheus metrics (no per-XR labels)
 internal/notify/             webhook POST helpers
 internal/triggerssa/         shared server-side apply for trigger map entries
 internal/cli/                CLI library used by cmd/xr-rollout
+internal/sim/                deterministic simulation (DST) of Reconcile (`make sim`)
 
 charts/xr-rollout-controller/  Helm chart (CRDs + admission policy)
 config/                        kubebuilder CRD, RBAC, samples, kustomize installer
+verification/                  TLA+ model + TLC configs (`make verify`)
 ```
 
 ## Dependency direction

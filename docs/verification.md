@@ -14,9 +14,13 @@ The repository keeps a TLA+ model of the per-composition rollout state machine n
 ```bash
 make verify                 # TLC safety + progress (downloads pinned tla2tools.jar)
 go test ./internal/rollout/ -run TestProperty -count=1
+make sim SEED_COUNT=15      # deterministic simulation (DST) seed sweep
+make sim SEEDS=7            # replay one failing seed
 ```
 
-Requires Java 17+ for TLC. CI runs `.github/workflows/verify.yml` on pull requests.
+Requires Java 17+ for TLC. CI runs `.github/workflows/verify.yml` (TLC) and `.github/workflows/sim.yml` (DST) on pull requests.
+
+DST drives the real reconciler under a seeded fault injector (including stale lists, soak clock advance, crash/restart, and interleaved rollouts) and asserts the same safety properties as the TLA+ model. See [verification/README.md](https://github.com/kanzifucius/xr-rollout-controller/blob/main/verification/README.md#deterministic-simulation-dst).
 
 ## What the controller promises (and does not)
 

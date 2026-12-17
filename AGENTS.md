@@ -22,16 +22,18 @@ make sync-chart-crds      # copy config/crd/bases into the Helm chart
 make test                 # unit tests; envtest skips when Kubebuilder assets are absent
 make lint                 # golangci-lint (version pinned in the Makefile)
 make verify               # TLC safety + progress (Java 17+; downloads pinned tla2tools.jar)
+make sim SEED_COUNT=15    # deterministic simulation (DST) seed sweep
 make docker-build IMG=xr-rollout-controller:dev
 
 # One package or one test
 go test ./internal/rollout/ -run TestTransitionSoakPassedPolicies -count=1
 go test ./internal/rollout/ -run TestProperty -count=1
+make sim SEEDS=7          # replay one DST seed
 ```
 
-`make test` also runs `generate`, `manifests`, `fmt`, and `vet`. Do not commit `cover.out`, `bin/`, or `site/`. Formal model: `verification/` (see `verification/README.md`).
+`make test` also runs `generate`, `manifests`, `fmt`, and `vet`. Do not commit `cover.out`, `bin/`, or `site/`. Formal model: `verification/` (see `verification/README.md`). DST harness: `internal/sim`.
 
-Kind end-to-end is `make test-e2e` and needs a running kind cluster. `.github/workflows/test-e2e.yml` runs it on every PR (informational; not a required merge check). Required CI is `.github/workflows/test.yml` (`make test`), `.github/workflows/lint.yml`, and `.github/workflows/verify.yml` (`make verify`). Scenario coverage lives under `test/e2e/` (`Label("scenarios")`): canary strategies, soak, promotion gates, triggers, dry-run, OwnerTree/Flat ordering, overlap, drift, and suspend.
+Kind end-to-end is `make test-e2e` and needs a running kind cluster. `.github/workflows/test-e2e.yml` runs it on every PR (informational; not a required merge check). Required CI is `.github/workflows/test.yml` (`make test`), `.github/workflows/lint.yml`, `.github/workflows/verify.yml` (`make verify`), and `.github/workflows/sim.yml` (`make sim`). Scenario coverage lives under `test/e2e/` (`Label("scenarios")`): canary strategies, soak, promotion gates, triggers, dry-run, OwnerTree/Flat ordering, overlap, drift, and suspend.
 
 ## Code map
 
@@ -54,6 +56,7 @@ internal/cli/               # CLI library for cmd/xr-rollout
 charts/xr-rollout-controller/  # Helm chart, including CRDs and the admission policy
 config/                     # kubebuilder CRD, RBAC, samples, kustomize installer
 verification/               # TLA+ CompositionRollout model + TLC configs
+internal/sim/               # deterministic simulation (DST) of Reconcile
 ```
 
 Phase changes belong in `internal/rollout` (`Transition` and the trigger helpers). The CompositionRollout reconciler applies that decision: list the fleet from the cache, patch, write status. Hop gates belong in `internal/promotion/hop`; the promoter reconciler only walks clusters and writes `Start`. Keep both pure packages free of Kubernetes clients so table tests stay there. When changing `Transition` phases or promotion gates, update `verification/CompositionRollout.tla` (and property tests under `internal/rollout/properties_test.go`) so TLC and `make verify` stay aligned.

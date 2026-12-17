@@ -1,0 +1,23 @@
+name: Sim
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  dst:
+    name: Deterministic simulation (DST)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Quick seed sweep
+        # Small N for CI (~1s). Longer local runs: make sim SEED_COUNT=200
+        run: make sim SEED_COUNT=15

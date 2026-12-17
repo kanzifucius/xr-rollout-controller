@@ -48,6 +48,15 @@ make verify
 
 `make verify` downloads a pinned `tla2tools.jar` (checksummed) and runs TLC against `verification/CompositionRollout.tla`. Needs Java 17+. Details: [verification/README.md](verification/README.md). CI: `.github/workflows/verify.yml`.
 
+Deterministic simulation (DST) of the real reconciler:
+
+```bash
+make sim SEED_COUNT=15
+make sim SEEDS=7   # replay one seed
+```
+
+CI: `.github/workflows/sim.yml`.
+
 ## Lint
 
 ```bash
