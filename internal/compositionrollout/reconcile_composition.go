@@ -420,8 +420,12 @@ func (r *CompositionRolloutReconciler) startCanaries(
 		return err
 	}
 	if len(selected) == 0 {
-		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree && len(managed) > 0 {
-			// All members are dependents of roots on other compositions.
+		// Dependent-only: this composition has Manual XRs, but none are roots
+		// in the fleet forest (parents live on other compositions). Skip
+		// CanarySetEmpty and wait for parent trees. An empty LabelSelector
+		// match against real roots still pauses.
+		if cr.Spec.FleetOrdering() == rolloutsv1alpha1.FleetOrderingOwnerTree &&
+			len(candidates) == 0 && len(managed) > 0 {
 			state.Canary = rolloutsv1alpha1.CanaryStatus{}
 			rolloutLogger(ctx, cc, cr, target.Name).Info("canary skipped: dependent-only composition",
 				"fleetXRs", len(managed),

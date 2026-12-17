@@ -38,7 +38,7 @@ go test ./internal/rollout/ -count=1
 go test ./internal/rollout/ -run TestProperty -count=1
 ```
 
-`make test-e2e` needs a running kind cluster. It is not the required CI job.
+`make test-e2e` needs a running kind cluster. CI runs it on every PR from `.github/workflows/test-e2e.yml`; it is not a required merge check. The preventative scenario suite (`test/e2e`, Ginkgo label `scenarios`) covers canary strategies, soak, promotion gates, triggers, dry-run, OwnerTree/Flat ordering, overlap, drift, and suspend.
 
 ## Formal verification
 

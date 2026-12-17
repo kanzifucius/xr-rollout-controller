@@ -34,3 +34,19 @@ func TestLabelBlockKeepsCanaryLabel(t *testing.T) {
 		t.Fatalf("labelBlock() = %q, want %q", got, want)
 	}
 }
+
+func TestHasKubectlOutputFlagIgnoresNameSubstring(t *testing.T) {
+	t.Parallel()
+	// Scenario names like flat-ordering contain "-o" as a substring.
+	if hasKubectlOutputFlag([]string{
+		revisionResource, "-l", "crossplane.io/composition-name=flat-ordering",
+	}) {
+		t.Fatal("label value must not count as -o")
+	}
+	if !hasKubectlOutputFlag([]string{"pods", "-n", "ns", "-o", "json"}) {
+		t.Fatal("want -o flag detected")
+	}
+	if !hasKubectlOutputFlag([]string{"pods", "-o=yaml"}) {
+		t.Fatal("want -o= form detected")
+	}
+}

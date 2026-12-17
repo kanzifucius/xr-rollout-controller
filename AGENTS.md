@@ -33,7 +33,7 @@ make sim SEEDS=7          # replay one DST seed
 
 `make test` also runs `generate`, `manifests`, `fmt`, and `vet`. Do not commit `cover.out`, `bin/`, or `site/`. Formal model: `verification/` (see `verification/README.md`). DST harness: `internal/sim`.
 
-Kind end-to-end is `make test-e2e` and needs a running kind cluster. It is not the required CI job. CI runs `.github/workflows/test.yml` (`make test`), `.github/workflows/lint.yml`, `.github/workflows/verify.yml` (`make verify`), and `.github/workflows/sim.yml` (`make sim`).
+Kind end-to-end is `make test-e2e` and needs a running kind cluster. `.github/workflows/test-e2e.yml` runs it on every PR (informational; not a required merge check). Required CI is `.github/workflows/test.yml` (`make test`), `.github/workflows/lint.yml`, `.github/workflows/verify.yml` (`make verify`), and `.github/workflows/sim.yml` (`make sim`). Scenario coverage lives under `test/e2e/` (`Label("scenarios")`): canary strategies, soak, promotion gates, triggers, dry-run, OwnerTree/Flat ordering, overlap, drift, and suspend.
 
 ## Code map
 

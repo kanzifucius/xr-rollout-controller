@@ -18,6 +18,7 @@ package compositionrollout
 
 import (
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -36,7 +37,7 @@ func TestObserveFleetOwnerTreeSelectsRoots(t *testing.T) {
 		UID: types.UID("uid-root"),
 	}})
 	managed := []unstructured.Unstructured{root, child}
-	rf := forestFromManaged(managed, "comp-a")
+	rf := forestFromManaged(managed)
 
 	state := &rolloutsv1alpha1.CompositionRolloutState{
 		Phase: rolloutsv1alpha1.PhaseCanarying,
@@ -66,7 +67,7 @@ func TestObserveFleetOwnerTreePendingRoots(t *testing.T) {
 	a := treeManualXR("a", "uid-a", nil)
 	b := treeManualXR("b", "uid-b", nil)
 	managed := []unstructured.Unstructured{a, b}
-	rf := forestFromManaged(managed, "comp-a")
+	rf := forestFromManaged(managed)
 	state := &rolloutsv1alpha1.CompositionRolloutState{Phase: rolloutsv1alpha1.PhasePromoting}
 	fleet := observeFleetOrdered(managed, state, "rev-2", false, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
 	if len(fleet.pendingWave) != 2 {
@@ -74,35 +75,104 @@ func TestObserveFleetOwnerTreePendingRoots(t *testing.T) {
 	}
 }
 
-func forestFromManaged(managed []unstructured.Unstructured, composition string) rolloutForest {
-	rf := rolloutForest{
-		byKey:                 make(map[string]*unstructured.Unstructured, len(managed)),
-		compByKey:             make(map[string]string, len(managed)),
-		revisionByComposition: map[string]string{composition: "rev-2"},
-	}
-	nodes := make([]rollout.TreeNode, 0, len(managed))
-	for i := range managed {
-		rf.stored = append(rf.stored, managed[i])
-		u := &rf.stored[len(rf.stored)-1]
-		key := rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())
-		rf.byKey[key] = u
-		rf.compByKey[key] = composition
-		var owners []string
-		for _, o := range u.GetOwnerReferences() {
-			owners = append(owners, string(o.UID))
-		}
-		nodes = append(nodes, rollout.TreeNode{
-			Candidate: rollout.Candidate{
-				Namespace: u.GetNamespace(),
-				Name:      u.GetName(),
-				UID:       string(u.GetUID()),
+func TestEvaluateHealthOwnerTreeDryRunCompletesWithoutLiveRefs(t *testing.T) {
+	t.Parallel()
+
+	readySince := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
+	a := treeManualXR("a", "uid-a", nil)
+	b := treeManualXR("b", "uid-b", nil)
+	setTreeReadySynced(&a, readySince)
+	setTreeReadySynced(&b, readySince)
+	managed := []unstructured.Unstructured{a, b}
+	rf := forestFromManaged(managed)
+	waveEnd := metav1.NewTime(time.Now().Add(-time.Second))
+	state := &rolloutsv1alpha1.CompositionRolloutState{
+		Phase: rolloutsv1alpha1.PhasePromoting,
+		Canary: rolloutsv1alpha1.CanaryStatus{
+			Selected: []rolloutsv1alpha1.XRRef{{Namespace: "ns", Name: "a"}},
+		},
+		Wave: rolloutsv1alpha1.WaveStatus{
+			WaveEndsAt: &waveEnd,
+			Current:    1,
+			Total:      1,
+		},
+		DryRun: &rolloutsv1alpha1.DryRunStatus{
+			Active: true,
+			WouldUpdate: []rolloutsv1alpha1.DryRunUpdate{
+				{Namespace: "ns", Name: "a", Revision: "rev-2", Stage: rolloutsv1alpha1.DryRunStageCanary},
+				{Namespace: "ns", Name: "b", Revision: "rev-2", Stage: rolloutsv1alpha1.DryRunStageWave, Wave: 1},
 			},
-			Composition: composition,
-			OwnerUIDs:   owners,
-		})
+		},
 	}
-	rf.forest = rollout.BuildForest(nodes)
-	return rf
+	spec := &rolloutsv1alpha1.CompositionRolloutSpec{
+		Waves: rolloutsv1alpha1.WaveSpec{
+			WaveSoak:     metav1.Duration{Duration: 2 * time.Second},
+			MaxUnhealthy: 0,
+		},
+	}
+	fleet := observeFleetOrdered(managed, state, "rev-2", true, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	if state.UpdatedXRs != 0 {
+		t.Fatalf("UpdatedXRs=%d want 0 (live counts only)", state.UpdatedXRs)
+	}
+	if fleet.progressUpdated != 2 {
+		t.Fatalf("progressUpdated=%d want 2", fleet.progressUpdated)
+	}
+	if len(fleet.pendingWave) != 0 {
+		t.Fatalf("pendingWave=%v want empty", fleet.pendingWave)
+	}
+	var in rollout.Input
+	fleet.evaluateHealth(&in, state, spec)
+	if !in.WavesComplete || in.WaveFailed {
+		t.Fatalf("WavesComplete=%v WaveFailed=%v", in.WavesComplete, in.WaveFailed)
+	}
+}
+
+func TestEvaluateHealthOwnerTreeDependentOnlyUsesSimulation(t *testing.T) {
+	t.Parallel()
+
+	child := treeManualXR("child", "uid-child", nil)
+	managed := []unstructured.Unstructured{child}
+	rf := forestFromManaged(managed)
+	state := &rolloutsv1alpha1.CompositionRolloutState{
+		Phase:  rolloutsv1alpha1.PhaseCanarying,
+		Canary: rolloutsv1alpha1.CanaryStatus{},
+		DryRun: &rolloutsv1alpha1.DryRunStatus{
+			Active: true,
+			WouldUpdate: []rolloutsv1alpha1.DryRunUpdate{
+				{Namespace: "ns", Name: "child", Revision: "rev-2", Stage: rolloutsv1alpha1.DryRunStageCanary},
+			},
+		},
+	}
+	spec := &rolloutsv1alpha1.CompositionRolloutSpec{}
+	fleet := observeFleetOrdered(managed, state, "rev-2", true, rolloutsv1alpha1.FleetOrderingOwnerTree, rf, "comp-a")
+	// Dependent-only branch: empty selected with managed members already current
+	// via dry-run simulation (parents on other compositions would have logged them).
+	state.Canary.Selected = nil
+	var in rollout.Input
+	fleet.evaluateHealth(&in, state, spec)
+	if !in.CanaryAllPatched {
+		t.Fatalf("CanaryAllPatched=%v want true via simulated progress", in.CanaryAllPatched)
+	}
+	if state.UpdatedXRs != 0 {
+		t.Fatalf("UpdatedXRs=%d want 0", state.UpdatedXRs)
+	}
+}
+
+func forestFromManaged(managed []unstructured.Unstructured) rolloutForest {
+	const composition = "comp-a"
+	compByKey := make(map[string]string, len(managed))
+	for i := range managed {
+		u := &managed[i]
+		compByKey[rolloutsv1alpha1.XRKey(u.GetNamespace(), u.GetName())] = composition
+	}
+	return forestFromManagedMulti(managed, compByKey, map[string]string{composition: "rev-2"})
+}
+
+func setTreeReadySynced(u *unstructured.Unstructured, since string) {
+	_ = unstructured.SetNestedSlice(u.Object, []interface{}{
+		map[string]interface{}{"type": "Ready", "status": "True", "lastTransitionTime": since},
+		map[string]interface{}{"type": "Synced", "status": "True", "lastTransitionTime": since},
+	}, "status", "conditions")
 }
 
 func treeManualXR(name, uid string, owners []metav1.OwnerReference) unstructured.Unstructured {
