@@ -44,8 +44,9 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTree(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	targets []rolloutsv1alpha1.CompositionTarget,
 	forest rolloutForest,
+	persist statusPersister,
 ) time.Duration {
-	after := r.reconcileOwnerTreeStep(ctx, cc, cr, targets, forest)
+	after := r.reconcileOwnerTreeStep(ctx, cc, cr, targets, forest, persist)
 	ot := ensureOwnerTreeStatus(cr)
 	r.refreshOwnerTreeView(cr, ot, forest, desiredRevisions(forest))
 	return after
@@ -57,6 +58,7 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeStep(
 	cr *rolloutsv1alpha1.CompositionRollout,
 	targets []rolloutsv1alpha1.CompositionTarget,
 	forest rolloutForest,
+	persist statusPersister,
 ) time.Duration {
 	r.refreshCompositionCounts(cr, targets, forest)
 
@@ -78,7 +80,7 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeStep(
 
 	switch ot.Phase {
 	case rolloutsv1alpha1.PhaseIdle, rolloutsv1alpha1.PhaseCompleted, rolloutsv1alpha1.PhaseAborted:
-		return r.reconcileOwnerTreeIdle(ctx, cc, cr, targets, forest, ot, desired, pendingRoots, groupOf)
+		return r.reconcileOwnerTreeIdle(ctx, cc, cr, targets, forest, ot, desired, pendingRoots, groupOf, persist)
 
 	case rolloutsv1alpha1.PhaseCanarying:
 		selected := ot.CanarySelected()
@@ -148,7 +150,7 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeStep(
 		return periodicRequeue
 
 	case rolloutsv1alpha1.PhasePromoting:
-		return r.reconcileOwnerTreePromoting(ctx, cc, cr, targets, forest, ot, desired, scopedPending, groupOf)
+		return r.reconcileOwnerTreePromoting(ctx, cc, cr, targets, forest, ot, desired, scopedPending, groupOf, persist)
 
 	case rolloutsv1alpha1.PhasePaused:
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
@@ -202,6 +204,7 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeIdle(
 	desired map[string]string,
 	pendingRoots []rollout.Candidate,
 	groupOf func(rollout.Candidate) string,
+	persist statusPersister,
 ) time.Duration {
 	idle := func() time.Duration {
 		if c := ot.Cycle; c != nil && c.StartedAt != nil && c.Outcome == "" {
@@ -223,12 +226,21 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreeIdle(
 	if len(scoped) == 0 {
 		return idle()
 	}
+	if wait := ownerTreeSettleWait(cr, forest, time.Now()); wait > 0 {
+		// Revisions of related compositions are still arriving. Pinning now
+		// would leave some trees on a stale revision for a whole cycle.
+		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
+		return min(wait+time.Second, periodicRequeue)
+	}
 	if err := r.startOwnerTreeCanary(ctx, cc, cr, ot, forest, scoped, desired); err != nil {
 		r.pauseOwnerTree(cc, cr, ot, rolloutsv1alpha1.PauseReasonCanarySetEmpty, err.Error())
 		r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, nil, nil)
 		return periodicRequeue
 	}
 	r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
+	if !persistBeforePatch(ctx, persist) {
+		return persistRetryRequeue
+	}
 	_ = r.patchRootTrees(ctx, cc, cr, forest, desired, ot.CanarySelected(), rolloutsv1alpha1.DryRunStageCanary, 0)
 	return r.timingOwnerTreeRequeue(ot)
 }
@@ -243,6 +255,7 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 	desired map[string]string,
 	scopedPending []rollout.Candidate,
 	groupOf func(rollout.Candidate) string,
+	persist statusPersister,
 ) time.Duration {
 	remaining := pendingRootsAfterCanary(scopedPending, ot)
 	wave := ot.EnsureWave()
@@ -260,6 +273,9 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 				return periodicRequeue
 			}
 			r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), nil)
+			if !persistBeforePatch(ctx, persist) {
+				return persistRetryRequeue
+			}
 			_ = r.patchRootTrees(ctx, cc, cr, forest, desired, ot.CanarySelected(), rolloutsv1alpha1.DryRunStageCanary, 0)
 			return r.timingOwnerTreeRequeue(ot)
 		}
@@ -271,7 +287,7 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 	batch := rollout.ComputeBatchSize(len(remaining), cr.Spec.Waves.BatchSize)
 	next := rollout.SelectNextWave(remaining, batch)
 	waveRefs := candidatesToRefs(next)
-	_ = r.patchRootTrees(ctx, cc, cr, forest, desired, waveRefs, rolloutsv1alpha1.DryRunStageWave, wave.Current+1)
+	prevWave := wave.DeepCopy()
 	wave.Current++
 	if wave.Total == 0 {
 		wave.Total = r.waveTotal(len(remaining), cr.Spec.Waves.BatchSize)
@@ -280,6 +296,13 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 	now := metav1.Now()
 	end := metav1.NewTime(now.Add(cr.Spec.Waves.WaveSoak.Duration))
 	wave.WaveEndsAt = &end
+	r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), refSet(waveRefs))
+	if !persistBeforePatch(ctx, persist) {
+		// Nothing was patched. Drop the wave so the next reconcile selects it again.
+		*wave = *prevWave
+		return persistRetryRequeue
+	}
+	_ = r.patchRootTrees(ctx, cc, cr, forest, desired, waveRefs, rolloutsv1alpha1.DryRunStageWave, wave.Current)
 	if cc.recorder != nil {
 		msg := fmt.Sprintf("ownerTree wave %d (%d root trees)", wave.Current, len(next))
 		if currentGroup(ot) != "" {
@@ -287,8 +310,51 @@ func (r *CompositionRolloutReconciler) reconcileOwnerTreePromoting(
 		}
 		cc.recorder.Eventf(cr, "Normal", "WaveStarted", "%s", msg)
 	}
-	r.mirrorOwnerTreeToCompositions(cr, targets, forest, desired, ownerTreeCanaryRootSet(ot), refSet(waveRefs))
 	return r.timingOwnerTreeRequeue(ot)
+}
+
+// statusPersister writes the in-memory status to the API server. The OwnerTree
+// coordinator calls it after choosing what to roll out and before it patches
+// any XR, so the pinned selection is durable before it takes effect.
+type statusPersister func(ctx context.Context) error
+
+// persistRetryRequeue is the short retry after a failed pre-patch status write.
+const persistRetryRequeue = 5 * time.Second
+
+// persistBeforePatch reports whether the selection is durable and XR patches
+// may go out. A nil persister (unit tests) always allows them.
+func persistBeforePatch(ctx context.Context, persist statusPersister) bool {
+	if persist == nil {
+		return true
+	}
+	if err := persist(ctx); err != nil {
+		log.FromContext(ctx).Error(err, "persist ownerTree selection before patching; will retry")
+		return false
+	}
+	return true
+}
+
+// ownerTreeSettleWait returns how long to hold off starting a cycle: the
+// remainder of spec.settleWindow since the newest governed CompositionRevision
+// was published. Zero means the revisions have settled (or the wait is off).
+func ownerTreeSettleWait(cr *rolloutsv1alpha1.CompositionRollout, forest rolloutForest, now time.Time) time.Duration {
+	window := cr.Spec.SettleWindowDuration()
+	if window <= 0 {
+		return 0
+	}
+	var newest time.Time
+	for _, latest := range forest.latestByComposition {
+		if latest.publishedAt.After(newest) {
+			newest = latest.publishedAt
+		}
+	}
+	if newest.IsZero() {
+		return 0
+	}
+	if wait := window - now.Sub(newest); wait > 0 {
+		return wait
+	}
+	return 0
 }
 
 func (r *CompositionRolloutReconciler) acknowledgeOwnerTreeTriggers(

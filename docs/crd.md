@@ -17,6 +17,7 @@ XRs are in scope when `spec.crossplane.compositionRef.name` matches a governed c
 | `suspend` | Pauses every in-flight rollout and ignores new revisions until cleared. |
 | `dryRun` | When `true`, simulate the rollout and do not write XRs. Default `false`. See [Dry run](dry-run.md). |
 | `autoStart` | Start a rollout when a newer revision appears. Default `true`. |
+| `settleWindow` | OwnerTree only. A new cycle waits until no governed composition has published a CompositionRevision for this long (default `30s`, `0` disables), so compositions that publish seconds apart are rolled out in one cycle. |
 | `onNewRevision` | `Restart` (default) abandons the current target for a newer revision. `Queue` finishes the current rollout first. |
 | `ordering` | `OwnerTree` (default) selects canary and wave **roots** across the whole object from `ownerReferences` within this managed set (`status.ownerTree` with `cycle`, `summary`, `groups` and `roots`). `Flat` selects individual XRs per composition. See [Managed-set ordering](canary.md#managed-set-ordering). |
 | `ownerTree` | OwnerTree-only options. `groupOrder` upgrades XR API groups one full cycle at a time. See [API-group order](canary.md#api-group-order-specownertreegrouporder). Ignored when `ordering` is `Flat`. |

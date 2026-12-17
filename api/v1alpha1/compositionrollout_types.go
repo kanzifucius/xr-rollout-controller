@@ -17,6 +17,8 @@ limitations under the License.
 package v1alpha1
 
 import (
+	"time"
+
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
 )
@@ -186,6 +188,16 @@ type CompositionRolloutSpec struct {
 	// +kubebuilder:default=Restart
 	// +optional
 	OnNewRevision NewRevisionPolicy `json:"onNewRevision,omitempty"`
+
+	// SettleWindow delays the start of an OwnerTree cycle until no governed
+	// composition has published a new CompositionRevision for this long.
+	// Crossplane publishes the revisions of related compositions seconds
+	// apart; starting inside that burst would pin some trees to a stale
+	// revision. Zero disables the wait. Default 30s. Ignored when Ordering
+	// is Flat.
+	// +kubebuilder:default="30s"
+	// +optional
+	SettleWindow *metav1.Duration `json:"settleWindow,omitempty"`
 
 	// Ordering selects canary and wave units. OwnerTree (default) chooses
 	// roots whose ownerReferences do not point at another Manual XR in this
@@ -970,6 +982,21 @@ type CompositionRolloutList struct {
 
 func init() {
 	SchemeBuilder.Register(&CompositionRollout{}, &CompositionRolloutList{})
+}
+
+// DefaultSettleWindow is the OwnerTree settle window when spec.settleWindow is unset.
+const DefaultSettleWindow = 30 * time.Second
+
+// SettleWindowDuration returns the effective settle window. Nil is the
+// default; zero or negative disables the wait.
+func (s *CompositionRolloutSpec) SettleWindowDuration() time.Duration {
+	if s.SettleWindow == nil {
+		return DefaultSettleWindow
+	}
+	if s.SettleWindow.Duration < 0 {
+		return 0
+	}
+	return s.SettleWindow.Duration
 }
 
 // AutoStartEnabled returns whether auto-start is enabled (default true).

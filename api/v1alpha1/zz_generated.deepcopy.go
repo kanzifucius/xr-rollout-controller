@@ -229,6 +229,11 @@ func (in *CompositionRolloutSpec) DeepCopyInto(out *CompositionRolloutSpec) {
 		*out = new(bool)
 		**out = **in
 	}
+	if in.SettleWindow != nil {
+		in, out := &in.SettleWindow, &out.SettleWindow
+		*out = new(v1.Duration)
+		**out = **in
+	}
 	if in.OwnerTree != nil {
 		in, out := &in.OwnerTree, &out.OwnerTree
 		*out = new(OwnerTreeSpec)

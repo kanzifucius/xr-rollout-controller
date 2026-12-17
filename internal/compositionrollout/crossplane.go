@@ -19,6 +19,7 @@ package compositionrollout
 import (
 	"context"
 	"fmt"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -41,6 +42,8 @@ type revisionRecord struct {
 	name      string
 	revision  int64
 	revisions map[string]int64
+	// publishedAt is the creation time of the latest revision (zero when unknown).
+	publishedAt time.Time
 }
 
 func (r *CompositionRolloutReconciler) listCompositionRevisions(ctx context.Context, cc clusterClients, compositionName string) (revisionRecord, error) {
@@ -59,7 +62,7 @@ func (r *CompositionRolloutReconciler) listCompositionRevisions(ctx context.Cont
 		name := rev.GetName()
 		revByName[name] = revNum
 		if best.name == "" || revNum > best.revision || (revNum == best.revision && name > best.name) {
-			best = revisionRecord{name: name, revision: revNum}
+			best = revisionRecord{name: name, revision: revNum, publishedAt: rev.GetCreationTimestamp().Time}
 		}
 	}
 	best.revisions = revByName
