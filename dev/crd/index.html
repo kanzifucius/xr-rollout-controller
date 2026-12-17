@@ -1542,7 +1542,7 @@
 <tbody>
 <tr>
 <td><code>compositions</code></td>
-<td>Composition names to govern. Optional when <code>apiGroups</code> is set. Optional <a href="#which-xrs-a-composition-governs"><code>xrSelector</code></a> narrows the fleet.</td>
+<td>Composition names to govern. Optional when <code>apiGroups</code> is set. Optional <a href="#which-xrs-a-composition-governs"><code>xrSelector</code></a> narrows the managed XRs.</td>
 </tr>
 <tr>
 <td><code>apiGroups</code></td>
@@ -1574,7 +1574,7 @@
 </tr>
 <tr>
 <td><code>ordering</code></td>
-<td><code>OwnerTree</code> (default) selects canary and wave <strong>roots</strong> from <code>ownerReferences</code> within this fleet. <code>Flat</code> selects individual XRs. See <a href="../canary/#fleet-ordering">Fleet ordering</a>.</td>
+<td><code>OwnerTree</code> (default) selects canary and wave <strong>roots</strong> across the whole object from <code>ownerReferences</code> within this managed set (<code>status.ownerTree</code>). <code>Flat</code> selects individual XRs per composition. See <a href="../canary/#managed-set-ordering">Fleet ordering</a>.</td>
 </tr>
 <tr>
 <td><code>canary</code></td>
@@ -1657,7 +1657,7 @@
 </code></pre></div>
 <p>That keeps Manual <code>platformdb.example.org</code> XRs in <code>payments-prod</code> with <code>team=payments</code> and without <code>rollout.example.org/skip</code>.</p>
 <h3 id="fleet-and-canary-together">Fleet and canary together<a class="headerlink" href="#fleet-and-canary-together" title="Permanent link">&para;</a></h3>
-<p><code>canary.labelSelector</code> does not change the fleet. It chooses the canary set, and only when <code>canary.strategy</code> is <code>LabelSelector</code>. The strategy is documented in <a href="../canary/#labelselector-strategy">LabelSelector strategy</a>.</p>
+<p><code>canary.labelSelector</code> does not change the managed set. It chooses the canary set, and only when <code>canary.strategy</code> is <code>LabelSelector</code>. The strategy is documented in <a href="../canary/#labelselector-strategy">LabelSelector strategy</a>.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="nt">apiVersion</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">xp.kanzifucius.io/v1alpha1</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a><span class="nt">kind</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">CompositionRollout</span>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="nt">metadata</span><span class="p">:</span>
