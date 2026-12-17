@@ -37,4 +37,6 @@ func clearOwnerTreeProgress(ot *rolloutsv1alpha1.OwnerTreeStatus) {
 	ot.PauseReason = nil
 	ot.PhaseBeforePause = ""
 	ot.StartedAt = nil
+	ot.CurrentGroup = ""
+	ot.GroupIndex = 0
 }

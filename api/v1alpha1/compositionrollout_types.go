@@ -196,6 +196,11 @@ type CompositionRolloutSpec struct {
 	// +optional
 	Ordering Ordering `json:"ordering,omitempty"`
 
+	// OwnerTree configures OwnerTree-only behaviour such as API-group upgrade
+	// order. Ignored when Ordering is Flat.
+	// +optional
+	OwnerTree *OwnerTreeSpec `json:"ownerTree,omitempty"`
+
 	Canary    CanarySpec    `json:"canary"`
 	Soak      SoakSpec      `json:"soak"`
 	Promotion PromotionSpec `json:"promotion"`
@@ -264,6 +269,36 @@ type APIGroupTarget struct {
 	// XRSelector optionally narrows every Composition expanded from this group.
 	// +optional
 	XRSelector *XRSelector `json:"xrSelector,omitempty"`
+}
+
+// OwnerTreeSpec configures OwnerTree rollout behaviour on the object.
+type OwnerTreeSpec struct {
+	// GroupOrder lists XR API groups in upgrade priority. Roots whose XR API
+	// group matches an earlier entry finish their entire OwnerTree cycle
+	// (canary through waves) before the next entry starts. Count/Percent and
+	// wave batchSize apply to that entry's pending roots. Selecting a root
+	// still patches its full child tree (including dependents in later
+	// groups). Groups not listed run after, each as its own phase, in stable
+	// name order. An empty list keeps one forest-wide cycle. Ignored when
+	// Ordering is Flat.
+	// +optional
+	// +kubebuilder:validation:MinItems=1
+	GroupOrder []OwnerTreeGroupOrder `json:"groupOrder,omitempty"`
+}
+
+// OwnerTreeGroupOrder names an XR API group in OwnerTree upgrade priority.
+type OwnerTreeGroupOrder struct {
+	// Name is the XR API group, for example x.bob.platform.org.
+	// +kubebuilder:validation:MinLength=1
+	// +kubebuilder:validation:MaxLength=253
+	Name string `json:"name"`
+
+	// Match controls Exact (default) or DNSSubtree matching against each
+	// root XR's API group.
+	// +kubebuilder:validation:Enum=Exact;DNSSubtree
+	// +kubebuilder:default=Exact
+	// +optional
+	Match APIGroupMatch `json:"match,omitempty"`
 }
 
 // XRSelector narrows governed XRs by namespace and/or labels.
@@ -534,6 +569,17 @@ type OwnerTreeStatus struct {
 	// Pending lists roots still waiting for canary or a later wave.
 	// +optional
 	Pending []XRRef `json:"pending,omitempty"`
+
+	// CurrentGroup is the active spec.ownerTree.groupOrder entry name (or the
+	// concrete XR API group for an unlisted trailing phase). Empty when
+	// groupOrder is unset or Idle with nothing to roll.
+	// +optional
+	CurrentGroup string `json:"currentGroup,omitempty"`
+
+	// GroupIndex is the zero-based index of CurrentGroup in the resolved
+	// phase list (listed groups first, then unlisted groups in name order).
+	// +optional
+	GroupIndex int32 `json:"groupIndex,omitempty"`
 
 	// Canary membership is frozen roots for this OwnerTree cycle.
 	// Nil when Idle (no active canary).

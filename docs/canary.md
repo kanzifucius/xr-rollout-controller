@@ -17,13 +17,29 @@ Idle → Canarying → Soaking → AwaitingApproval or Promoting → Completed �
 
 | Ordering | Unit of work |
 |----------|--------------|
-| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout`'s managed set. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots across the whole object** (not per composition in parallel). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` (`actioned`, `pending`, `canary.selected`, `wave.selected`) and mirrored onto `status.rollouts[]` with `role: Root` / `Dependent`. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
+| `OwnerTree` | A **root** Manual XR whose `ownerReferences` do not point at another Manual XR in this `CompositionRollout`'s managed set. Canary `Count` / `Percent`, wave `batchSize`, and soak `maxUnhealthy` count **roots** (across the whole object, or per `spec.ownerTree.groupOrder` entry — see below). Selecting a root patches that XR and its dependent Manual XRs (each to its own composition's target revision), parent first. One soak timer covers the canary set of root-trees. Progress is recorded on `status.ownerTree` (`actioned`, `pending`, `canary.selected`, `wave.selected`) and mirrored onto `status.rollouts[]` with `role: Root` / `Dependent`. OwnerRefs outside this managed set are ignored, so those XRs are roots. Dependent-only compositions do not run their own canary or soak; they move when a parent root-tree is upgraded. |
 | `Flat` | Individual XRs; each composition keeps its own independent canary, soak, and waves (legacy behaviour). |
+
+### API-group order (`spec.ownerTree.groupOrder`)
+
+Under `OwnerTree`, an optional `spec.ownerTree.groupOrder` list upgrades roots by XR API group, one group at a time through a **full** cycle (canary → soak → waves) before the next group starts:
+
+```yaml
+ordering: OwnerTree
+ownerTree:
+  groupOrder:
+    - name: x.bob.platform.org
+    - name: y.bob.platform.org
+      match: Exact   # default; DNSSubtree also allowed
+```
+
+`Count` / `Percent` and wave `batchSize` apply to **pending roots whose root XR API group matches the active entry**. Selecting a root still expands and patches its **full** child tree, including dependents whose API group is listed later. Entries with no pending roots are skipped. Groups not listed run afterwards, each as its own phase, in stable name order. An empty `groupOrder` keeps one forest-wide cycle. Flat ignores this field.
 
 ### Reading `status.ownerTree`
 
 | Field | Meaning |
 |-------|---------|
+| `currentGroup` / `groupIndex` | Active `groupOrder` entry (or unlisted trailing group) |
 | `canary.selected` | Frozen canary roots for this cycle |
 | `wave.selected` | Roots in the current wave |
 | `actioned` | Roots whose trees are already on the desired revision |

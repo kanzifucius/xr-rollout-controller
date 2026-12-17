@@ -22,6 +22,8 @@ import "sort"
 type TreeNode struct {
 	Candidate
 	Composition string
+	// APIGroup is the XR's API group (from its GVK / compositeTypeRef).
+	APIGroup string
 	// OwnerUIDs are metadata.ownerReferences[].uid values. Edges are kept
 	// only when the UID is another node in the same forest.
 	OwnerUIDs []string
